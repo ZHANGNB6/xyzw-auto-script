@@ -1,0 +1,688 @@
+/* ==========================================================================
+   XYZW Apple Frosted-Glass Design System
+   Cloud-first, translucent layered surfaces, crisp typography, minimal chrome
+   ========================================================================== */
+
+:root {
+  --font-family-base: -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    system-ui, sans-serif;
+
+  /* Apple typography hierarchy (restores clear scale across headings & KPIs) */
+  --font-size-2xs: 11px;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-md: 15px;
+  --font-size-lg: 17px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 26px;
+  --font-size-3xl: 32px;
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.6;
+
+  /* Apple radii */
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-2xl: 26px;
+  --radius-full: 999px;
+  --border-radius-small: 10px;
+  --border-radius-medium: 14px;
+  --border-radius-large: 18px;
+  --border-radius-xl: 22px;
+
+  /* Apple semantic colors */
+  --success-color: #34c759;
+  --warning-color: #ff9f0a;
+  --error-color: #ff3b30;
+  --info-color: #007aff;
+  --success-soft: rgba(52, 199, 89, 0.14);
+  --warning-soft: rgba(255, 159, 10, 0.15);
+  --error-soft: rgba(255, 59, 48, 0.12);
+  --info-soft: rgba(0, 122, 255, 0.12);
+
+  /* Light frosted glass tokens */
+  --app-background: #eef2f8;
+  --bg-primary: rgba(255, 255, 255, 0.72);
+  --bg-secondary: transparent;
+  --bg-tertiary: rgba(15, 23, 42, 0.045);
+  --color-bg-primary: rgba(255, 255, 255, 0.72);
+  --color-bg-secondary: transparent;
+  --color-bg-tertiary: rgba(15, 23, 42, 0.05);
+  --color-bg-elevated: rgba(255, 255, 255, 0.8);
+
+  --text-primary: #111827;
+  --text-secondary: rgba(17, 24, 39, 0.62);
+  --text-tertiary: rgba(17, 24, 39, 0.42);
+  --color-text-primary: #111827;
+  --color-text-secondary: rgba(17, 24, 39, 0.62);
+  --color-text-tertiary: rgba(17, 24, 39, 0.42);
+
+  --border-light: rgba(15, 23, 42, 0.07);
+  --border-color: rgba(15, 23, 42, 0.08);
+  --color-border-default: rgba(15, 23, 42, 0.08);
+
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg-strong: rgba(255, 255, 255, 0.82);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.42);
+  --glass-bg-well: rgba(15, 23, 42, 0.04);
+  --glass-blur: blur(26px) saturate(185%);
+  --glass-blur-heavy: blur(34px) saturate(195%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.78);
+  --glass-border-subtle: 1px solid rgba(15, 23, 42, 0.065);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --glass-shadow: 0 10px 30px rgba(15, 23, 42, 0.06),
+    0 1px 2px rgba(15, 23, 42, 0.04), var(--glass-highlight);
+  --glass-shadow-hover: 0 16px 40px rgba(15, 23, 42, 0.095),
+    0 2px 6px rgba(15, 23, 42, 0.05), var(--glass-highlight);
+  --glass-shadow-sm: 0 4px 16px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  --shadow-light: var(--glass-shadow);
+  --shadow-medium: var(--glass-shadow-hover);
+  --shadow-sm: var(--glass-shadow-sm);
+  --shadow-md: var(--glass-shadow);
+  --shadow-lg: var(--glass-shadow-hover);
+
+  --apple-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --apple-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-fast: 180ms var(--apple-ease);
+  --transition-normal: 260ms var(--apple-spring);
+
+  --ambient-canvas: radial-gradient(
+      ellipse 70% 55% at 12% 8%,
+      rgba(0, 122, 255, 0.12),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 60% 55% at 88% 12%,
+      rgba(94, 92, 230, 0.1),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 60% 55% at 75% 88%,
+      rgba(52, 199, 89, 0.09),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 55% 50% at 18% 85%,
+      rgba(90, 200, 250, 0.11),
+      transparent 65%
+    ),
+    linear-gradient(180deg, #f5f7fc 0%, #eaf0f8 100%);
+}
+
+:root[data-accent="blue"],
+:root:not([data-accent]) {
+  --primary-color: #007aff;
+  --primary-color-hover: #0066d6;
+  --primary-color-pressed: #0052ad;
+  --primary-color-light: rgba(0, 122, 255, 0.12);
+}
+
+:root:is(.dark, [data-theme="dark"]) {
+  --app-background: #0b0f18;
+  --bg-primary: rgba(28, 34, 48, 0.66);
+  --bg-secondary: transparent;
+  --bg-tertiary: rgba(255, 255, 255, 0.07);
+  --color-bg-primary: rgba(28, 34, 48, 0.66);
+  --color-bg-secondary: transparent;
+  --color-bg-tertiary: rgba(255, 255, 255, 0.07);
+  --color-bg-elevated: rgba(30, 36, 50, 0.78);
+
+  --text-primary: rgba(255, 255, 255, 0.94);
+  --text-secondary: rgba(255, 255, 255, 0.64);
+  --text-tertiary: rgba(255, 255, 255, 0.42);
+  --color-text-primary: rgba(255, 255, 255, 0.94);
+  --color-text-secondary: rgba(255, 255, 255, 0.64);
+  --color-text-tertiary: rgba(255, 255, 255, 0.42);
+
+  --border-light: rgba(255, 255, 255, 0.09);
+  --border-color: rgba(255, 255, 255, 0.1);
+  --color-border-default: rgba(255, 255, 255, 0.1);
+
+  --glass-bg: rgba(28, 34, 48, 0.62);
+  --glass-bg-strong: rgba(30, 36, 50, 0.78);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.06);
+  --glass-bg-well: rgba(0, 0, 0, 0.24);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.11);
+  --glass-border-subtle: 1px solid rgba(255, 255, 255, 0.08);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.36), var(--glass-highlight);
+  --glass-shadow-hover: 0 20px 48px rgba(0, 0, 0, 0.46), var(--glass-highlight);
+  --glass-shadow-sm: 0 6px 20px rgba(0, 0, 0, 0.28), var(--glass-highlight);
+
+  --success-soft: rgba(48, 209, 88, 0.18);
+  --warning-soft: rgba(255, 159, 10, 0.2);
+  --error-soft: rgba(255, 69, 58, 0.18);
+  --info-soft: rgba(10, 132, 255, 0.2);
+
+  --ambient-canvas: radial-gradient(
+      ellipse 70% 55% at 10% 10%,
+      rgba(10, 132, 255, 0.22),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 60% 55% at 90% 15%,
+      rgba(94, 92, 230, 0.16),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 55% 50% at 72% 88%,
+      rgba(48, 209, 88, 0.1),
+      transparent 65%
+    ),
+    linear-gradient(180deg, #0b0f18 0%, #101624 100%);
+}
+
+:root:is(.dark, [data-theme="dark"]):is([data-accent="blue"], :not([data-accent])) {
+  --primary-color: #0a84ff;
+  --primary-color-hover: #3399ff;
+  --primary-color-pressed: #0066d6;
+  --primary-color-light: rgba(10, 132, 255, 0.18);
+}
+
+/* ---------- Ambient Luminous Canvas ---------- */
+html,
+body {
+  background: transparent !important;
+  font-family: var(--font-family-base) !important;
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--ambient-canvas);
+  pointer-events: none;
+}
+
+#app {
+  background: transparent !important;
+}
+
+/* ---------- Unified Frosted Glass Surface Family ---------- */
+#app :is(
+    .status-card,
+    .card,
+    .modern-card,
+    .glass-card,
+    .gradient-card,
+    .stat-card,
+    .feature-card,
+    .action-card,
+    .login-card,
+    .register-card,
+    .changelog-card,
+    .profile-card,
+    .identity-card,
+    .current-token-card,
+    .team-status-card,
+    .cloud-account-card,
+    .cloud-schedule-card,
+    .cloud-login-card,
+    .n-card,
+    .arco-card
+  ) {
+  background: var(--glass-bg) !important;
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border) !important;
+  border-radius: var(--radius-xl) !important;
+  box-shadow: var(--glass-shadow) !important;
+  color: var(--text-primary);
+  transition: transform 240ms var(--apple-spring),
+    box-shadow 240ms var(--apple-spring),
+    background 220ms var(--apple-ease);
+}
+
+/* Strip harsh legacy colored left/top border stripes on daily status cards */
+#app .status-card {
+  border-left: var(--glass-border) !important;
+  border-top: var(--glass-border) !important;
+  display: flex;
+  flex-direction: column;
+  padding: 20px !important;
+}
+
+#app .status-card::before,
+#app .status-card::after {
+  display: none !important;
+}
+
+@media (hover: hover) {
+  #app :is(
+      .status-card,
+      .stat-card,
+      .action-card,
+      .cloud-account-card,
+      .cloud-schedule-card,
+      .feature-card
+    ):hover {
+    transform: translateY(-2px);
+    box-shadow: var(--glass-shadow-hover) !important;
+    background: var(--glass-bg-strong) !important;
+  }
+}
+
+/* ---------- Clean Status Card Headers (no awkward vertical wrapping) ---------- */
+#app .status-card .card-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+#app .status-card .card-header h3 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  margin: 0;
+}
+
+#app .status-card .card-header .status-info,
+#app .status-card .card-header .status-title,
+#app .status-card .card-header .info {
+  min-width: 0;
+  flex: 1;
+}
+
+#app .status-card .card-header .status-icon,
+#app .status-card .card-header .icon {
+  width: 38px;
+  height: 38px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--glass-bg-well);
+  border: var(--glass-border-subtle);
+  object-fit: contain;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#app .status-card .card-header .status-icon > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#app .status-card .card-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+#app .status-card .time-display {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  padding: 16px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg-well);
+  color: var(--text-primary);
+  margin: 6px 0 12px;
+}
+
+#app .status-card .status-badge {
+  border-radius: 999px !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  background: var(--glass-bg-well);
+  color: var(--text-secondary);
+}
+
+#app .status-card .status-badge.active,
+#app .status-card .status-badge.completed {
+  background: var(--success-soft) !important;
+  color: var(--success-color) !important;
+}
+
+/* ---------- Naive UI & Arco Frosted Glass Surfaces ---------- */
+.n-modal,
+.n-dialog,
+.n-popover,
+.n-dropdown-menu,
+.n-drawer {
+  background: var(--glass-bg-strong) !important;
+  backdrop-filter: var(--glass-blur-heavy) !important;
+  -webkit-backdrop-filter: var(--glass-blur-heavy) !important;
+  border: var(--glass-border) !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16), var(--glass-highlight) !important;
+}
+
+.n-modal,
+.n-dialog {
+  border-radius: 22px !important;
+}
+
+.n-popover,
+.n-dropdown-menu {
+  border-radius: 16px !important;
+}
+
+.n-modal-mask,
+.n-drawer-mask {
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+
+.n-button {
+  border-radius: 12px !important;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.n-button.n-button--round-type {
+  border-radius: 999px !important;
+}
+
+.n-input,
+.n-base-selection {
+  border-radius: 12px !important;
+}
+
+.arco-btn {
+  border-radius: 12px !important;
+}
+
+/* ---------- Transparent Page Shells (so ambient mesh shines through) ---------- */
+#app .dashboard-page,
+#app .daily-tasks-page,
+#app .game-features-page,
+#app .token-import-page,
+#app .pushing-levels-page,
+#app .batch-daily-tasks,
+#app .task-scheduler-page,
+#app .profile-page,
+#app .main,
+#app .mobile-layout {
+  background: transparent !important;
+}
+
+/* Clean pill scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.3);
+}
+
+:is(.dark, [data-theme="dark"]) ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+:is(.dark, [data-theme="dark"]) ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+/* Shared reusable Apple glass utilities */
+.glass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.glass-pill.is-online,
+.glass-pill.is-success {
+  background: var(--success-soft);
+  color: var(--success-color);
+  border-color: rgba(52, 199, 89, 0.22);
+}
+
+.glass-pill.is-offline,
+.glass-pill.is-error {
+  background: var(--error-soft);
+  color: var(--error-color);
+  border-color: rgba(255, 59, 48, 0.18);
+}
+
+.glass-pill.is-info {
+  background: var(--info-soft);
+  color: var(--primary-color);
+  border-color: rgba(0, 122, 255, 0.2);
+}
+
+.status-indicator-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* ---------- Unified Daily Card Inner Wells & Controls ---------- */
+#app .status-card.tower-status .card-content {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+}
+
+#app .status-card .tower-floor {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  min-height: 120px !important;
+  padding: 20px 16px !important;
+  border-radius: 16px !important;
+  background: var(--glass-bg-well) !important;
+  border: var(--glass-border-subtle) !important;
+  margin: 4px 0 14px !important;
+}
+
+#app .status-card .heroes-container {
+  background: var(--glass-bg-well) !important;
+  border: var(--glass-border-subtle) !important;
+  border-radius: 16px !important;
+  padding: 14px 10px !important;
+  min-height: 82px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+#app .status-card .heroes-container .empty-team {
+  width: 100% !important;
+  text-align: center !important;
+  white-space: nowrap !important;
+}
+
+#app .status-card .heroes-container .empty-team p {
+  margin: 0 !important;
+}
+
+#app .status-card .progress-wrapper {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 16px 14px !important;
+  border-radius: 16px !important;
+  background: var(--glass-bg-well) !important;
+  border: var(--glass-border-subtle) !important;
+  margin: 4px 0 14px !important;
+}
+
+#app .status-card .progress-bar-container {
+  width: 100% !important;
+}
+
+#app .status-card .tower-floor .label {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: var(--text-tertiary) !important;
+}
+
+#app .status-card .tower-floor .floor-number {
+  font-size: 28px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.03em !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--text-primary) !important;
+}
+
+#app .status-card .energy-display {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 4px 5px 4px 10px !important;
+  border-radius: 999px !important;
+  background: var(--glass-bg-well) !important;
+  border: var(--glass-border-subtle) !important;
+  flex-shrink: 0 !important;
+}
+
+#app .status-card .energy-display .energy-count {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--text-primary) !important;
+}
+
+#app .status-card .energy-display .buy-energy-button {
+  padding: 3px 10px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  background: var(--warning-color) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+#app .status-card .card-actions,
+#app .status-card .card-action {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+#app .status-card :is(.climb-button, .stop-button, .action-button, .item-button, .merge-button) {
+  border-radius: 12px !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  letter-spacing: -0.01em !important;
+  transition: transform 160ms var(--apple-ease), filter 160ms var(--apple-ease), opacity 160ms var(--apple-ease) !important;
+}
+
+#app .status-card .climb-button,
+#app .status-card .action-button.primary {
+  background: var(--primary-color) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.24) !important;
+}
+
+#app .status-card .stop-button {
+  background: var(--error-soft) !important;
+  color: var(--error-color) !important;
+  border: 1px solid rgba(255, 59, 48, 0.16) !important;
+  box-shadow: none !important;
+}
+
+#app .status-card .action-button.secondary,
+#app .status-card .item-button,
+#app .status-card .merge-button {
+  background: var(--glass-bg-strong) !important;
+  color: var(--text-primary) !important;
+  border: var(--glass-border-subtle) !important;
+  box-shadow: none !important;
+}
+
+#app .status-card .team-button {
+  border-radius: 999px !important;
+  min-width: 30px !important;
+  height: 30px !important;
+  font-weight: 600 !important;
+}
+
+#app .status-card .refresh-button {
+  border-radius: 999px !important;
+  background: var(--glass-bg-well) !important;
+  border: var(--glass-border-subtle) !important;
+}
+
+#app .status-card .hero-circle {
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.1) !important;
+}
+
+#app .status-card .settings-gear {
+  border-radius: 999px !important;
+  background: var(--glass-bg-well) !important;
+  border: var(--glass-border-subtle) !important;
+}
+
+/* ---------- Fix Global Search & Calendar Pills in Topbar ---------- */
+.topbar .search-trigger,
+.topbar .activity-calendar-btn {
+  border-radius: 999px !important;
+  background: var(--glass-bg-well) !important;
+  border: var(--glass-border-subtle) !important;
+  color: var(--text-primary) !important;
+}
+
+/* Keep toast notifications clear of the floating pill topbar */
+.n-message-container.n-message-container--top {
+  top: 76px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app *,
+  #app *::before,
+  #app *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+.reduce-motion #app *,
+.reduce-motion #app *::before,
+.reduce-motion #app *::after {
+  transition-duration: 0ms !important;
+  animation-duration: 0.01ms !important;
+}

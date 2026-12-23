@@ -1,0 +1,7 @@
+name = "xyzw-web-helper"
+compatibility_date = "2023-12-01"
+
+# Cloudflare Pages 构建设置
+[pages_build_config]
+build_command = "npm install && npm run build"
+destination_dir = "dist"
