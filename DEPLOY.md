@@ -1,179 +1,278 @@
-# xyzw-web-helper 发布运维指南
+# 部署与运维指南
 
-> 适用对象：Windows 服务器 / 本地 Windows 电脑（自托管）
-> 架构：单 Node 进程 = 后端 API + WebSocket 推送 + 定时任务 + 前端静态站点（端口 3001）
+本文覆盖三种完整部署方式：**GHCR 预构建镜像（推荐）**、**Docker 源码构建**、**Windows 原生 NSSM 服务（`deploy.ps1`）**，以及 Nginx HTTPS 反向代理和备份恢复说明。
+
+## 一、部署方式对比
+
+| 方式 | 适用场景 | 对外默认地址 | 数据持久化位置 |
+|------|---------|-------------|---------------|
+| GHCR 预构建镜像 | Linux/Windows 服务器、不想本地编译 | `127.0.0.1:8080` | Docker 卷 `xyzw-data`（容器内 `/app/data`） |
+| Docker 源码构建 | 改了源码、希望本机编译镜像 | `127.0.0.1:8080` | Docker 卷 `xyzw-data` |
+| `deploy.ps1`（NSSM 服务） | Windows 本机/服务器、单 Node 进程托管 | `127.0.0.1:3001` | `<项目目录>\server\data\xyzw.db` |
+
+三种方式的后端都是同一个 Express 进程（REST API + `/ws` 实时推送 + cron 定时任务）。部署完成后都通过浏览器访问 Web 页面，无需额外配置前端服务器。
 
 ---
 
-## 一、脚本清单
+## 二、方式 A：GHCR 预构建镜像（推荐）
 
-| 脚本 | 运行位置 | 作用 |
-|------|---------|------|
-| `deploy.ps1` | 本地 / 目标机 | **唯一部署脚本**：`-Pack` 本地打包；无参数智能发布（环境缺啥装啥 → 构建 → 依赖 → 服务没装就装/已装就重启） |
-| `server/.npmrc` | 随源码 | better-sqlite3 预编译走 npmmirror 镜像（无需手动配置） |
+镜像由 `.github/workflows/publish.yml` 在测试通过后构建并推送到公开 GHCR：
 
-`deploy.ps1` 参数一览：
+- `ghcr.io/zhangnb6/xyzw-auto-script-api`
+- `ghcr.io/zhangnb6/xyzw-auto-script-web`
+
+### 1. 准备文件
+
+目标机只需安装 Docker 与 Compose v2，无需 Node/pnpm，也无需克隆整个仓库：
+
+```bash
+mkdir -p ~/xyzw && cd ~/xyzw
+curl -LO https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.0/docker-compose.ghcr.yml
+curl -L -o .env https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.0/.env.example
+```
+
+Windows PowerShell 可用 `Invoke-WebRequest` 下载这两个文件。把 `.env` 放在与编排文件同一目录（该文件名已在 `.gitignore` 中忽略）。
+
+### 2. 配置 `.env`
+
+| 变量 | 默认值 / 示例 | 说明 |
+|------|--------------|------|
+| `JWT_SECRET` | **必填**，无默认值 | 至少 32 位随机字符串。`openssl rand -hex 32` 可生成。缺失时 Compose 直接报错拒绝启动 |
+| `XYZW_VERSION` | `2.1.0` | 两个镜像共同使用的版本标签，生产建议固定具体版本号而非 `latest` |
+| `WEB_BIND` | `127.0.0.1` | 宿主机端口绑定地址。本机/反代场景保持默认；确需局域网直连可改 `0.0.0.0` |
+| `WEB_PORT` | `8080` | 宿主机访问端口（映射到 web 容器的 80） |
+| `ALLOW_REGISTER` | 留空 | `true` 始终开放注册；`false` 完全关闭（含 0 用户）；留空仅数据库为空时允许注册首个账号 |
+| `ALLOW_PRIVATE_SOURCE_URL` | `false` | 设为 `true` 才允许 `sourceUrl`/`wsUrl` 指向私网 IP，仅限可信单用户环境 |
+| `ALLOW_INSECURE_WS` | `false` | 设为 `true` 才允许自定义 `wsUrl` 使用明文 `ws://`（默认仅 `wss://`） |
+
+生成随机密钥：
+
+```bash
+# Linux / macOS / Git Bash
+openssl rand -hex 32
+```
+
+```powershell
+# Windows PowerShell
+-join ((48..57 + 65..90 + 97..122) | Get-Random -Count 48 | ForEach-Object { [char]$_ })
+```
+
+### 3. 启动与初始化
+
+```bash
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+
+# 检查状态与健康接口
+docker compose -f docker-compose.ghcr.yml ps
+curl http://127.0.0.1:8080/api/health
+```
+
+浏览器打开 `http://127.0.0.1:8080`，进入「注册」创建首个账号（密码 12–128 位）。默认 `ALLOW_REGISTER` 留空时，首个账号创建成功后即不再允许公开注册；如需额外明确锁定，可将 `.env` 中 `# ALLOW_REGISTER=false` 取消注释后执行 `up -d` 让 api 容器重建生效。**不要在首个账号创建前设置 `ALLOW_REGISTER=false`。**
+
+### 4. 升级与回滚
+
+升级前务必备份数据卷（见第六节）：
+
+```bash
+# 修改 .env 中 XYZW_VERSION=新版本号后：
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+回滚：把 `XYZW_VERSION` 改回旧版本号，再执行相同的 `pull` + `up -d`（若新版本已做不兼容数据库变更则先恢复备份）。
+
+### 5. 日志与常用命令
+
+```bash
+docker compose -f docker-compose.ghcr.yml logs -f api
+docker compose -f docker-compose.ghcr.yml restart api
+docker compose -f docker-compose.ghcr.yml down        # 停止容器（保留 xyzw-data 数据卷）
+```
+
+---
+
+## 三、方式 B：Docker 源码构建
+
+```bash
+git clone https://github.com/ZHANGNB6/xyzw-auto-script.git
+cd xyzw-auto-script
+cp .env.example .env
+# 编辑 .env 填入 JWT_SECRET
+docker compose up -d --build
+```
+
+源码编排 `docker-compose.yml` 与预构建编排 `docker-compose.ghcr.yml` 默认都映射到 `127.0.0.1:8080`，不要同时启动两套以免端口冲突。镜像默认名为 `xyzw-auto-script-api:local` 与 `xyzw-auto-script-web:local`。
+
+---
+
+## 四、公网暴露：HTTPS 反向代理
+
+公网服务器请保持 `WEB_BIND=127.0.0.1`，只在宿主机上由 Nginx/Caddy 对外提供 80/443。不要直接用裸 HTTP 暴露登录密码或 JWT。
+
+Nginx 示例（前置假设 web 容器映射在宿主机 `127.0.0.1:8080`；`docker/nginx.compose.conf` 已包含 API 和 `/ws` 的必要转发头，因此外置 Nginx 只需把流量转给 8080 即可）：
+
+```nginx
+server {
+    listen 80;
+    server_name xyzw.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name xyzw.example.com;
+
+    ssl_certificate     /etc/ssl/xyzw/fullchain.pem;
+    ssl_certificate_key /etc/ssl/xyzw/privkey.pem;
+
+    client_max_body_size 32m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+编排文件中已默认配置 `TRUST_PROXY: "1"`（信任一层代理），后端登录限流因此能拿到真实客户端 IP。若前后端分离部署在不同域名，后端可设置 `CORS_ORIGIN=https://你的前端域名`（逗号分隔多个来源），并确保 WebSocket `/ws` 地址可达。云服务器还需在安全组放行 443，不必放行 3001 或 8080。
+
+---
+
+## 五、方式 C：Windows 原生服务（`deploy.ps1`）
+
+### 1. 架构与脚本参数
+
+单个 Node 进程（NSSM 托管，服务名 `xyzw-web-helper`）同时提供后端 API、`/ws` 推送、定时任务和 `dist/` 静态站点，默认端口 `3001`。
 
 | 参数 | 作用 |
 |------|------|
-| `-Pack` | 本地打包 zip（无需管理员） |
-| `-Setup` | 目标机仅环境准备（Node 22 + NSSM + 防火墙），不发布 |
-| `-Install` | 发布并**强制重新注册**服务（改服务配置时用，日常不用） |
-| `-Port 3001` | 自定义端口（默认 3001，防火墙/服务环境变量/健康检查随之变化） |
-| 无参数 | 智能发布：首次运行 = 完整安装；之后运行 = 更新 + 重启 |
+| `-Pack` | 在开发机打包 ZIP（无需管理员），输出到项目上一级目录 `xyzw-web-helper-src.zip` |
+| `-Setup` | 仅准备环境（Node 22、NSSM；只有带 `-OpenFirewall` 才加防火墙规则），不发布应用 |
+| `-Install` | 发布并强制重新注册服务（改端口、改监听地址或改环境变量时使用；会生成新的 `JWT_SECRET`） |
+| `-Port 3001` | 自定义监听端口（服务环境、健康检查随之变化） |
+| `-OpenFirewall` | **显式开启局域网/外网监听**：新装/重装服务时 `HOST=0.0.0.0`，并创建名为 `xyzw-web-helper` 的防火墙入站规则 |
+| `-ProjectDir <路径>` | 指定项目目录（默认脚本所在目录） |
+| 无参数 | 智能发布：首次完整安装；已存在服务则更新构建与依赖后重启 |
 
-## 二、首次部署（新服务器 / 新电脑）
+### 2. 首次部署
 
-### 1. 本地打包
+开发机打包（可选，也可以直接在目标机 `git clone`）：
 
 ```powershell
-cd D:\xyzw_web_helper
 .\deploy.ps1 -Pack
-# 产出：D:\xyzw-web-helper-src.zip
+# 将上一级目录的 xyzw-web-helper-src.zip 拷到目标机并解压
 ```
 
-ZIP 输出到项目的上一级目录，打包结束时会显示绝对路径。它包含部署源码和配置示例，排除本机环境变量、运行数据、依赖目录、移动端构建缓存和桌面安装包产物。
-
-### 2. 拷贝到目标机
-
-远程桌面直接复制 zip 过去，解压到目标目录（示例）：
-
-```
-C:\xy\xyzw-web-helper\
-```
-
-### 3. 一键发布（管理员 PowerShell）
+目标机管理员 PowerShell（放在解压目录或克隆目录内）：
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass -Force
-cd C:\xy\xyzw-web-helper
 .\deploy.ps1
 ```
 
-一条命令自动完成全部流程：
-- Node.js **v22.23.2 LTS** 检查与静默安装（npmmirror 镜像，约 30MB）
-  > 注意：必须 Node 22+。better-sqlite3 v12 官方不提供 Node 20 的预编译二进制，
-  > Node 20 会回退源码编译（需要 Python + VS Build Tools）并失败。
-- NSSM 下载安装（Windows 服务托管）
-- 防火墙放行 TCP 3001
-- 前端构建 + 后端依赖 + better-sqlite3 预编译二进制
-- 注册 NSSM 服务（开机自启、崩溃自动重启、日志轮转）并启动
-- 健康检查
+脚本自动完成：
 
-流程对应脚本输出：`[1/5]` 环境准备 → `[2/5]` 前端构建 → `[3/5]` 后端依赖 + better-sqlite3 预编译 → `[4/5]` 注册 NSSM 服务并启动 → `[5/5]` 健康检查。
+1. 检查 Node.js（需 `>= 22`，未安装时自动下载 `v22.23.2` x64 MSI 静默安装）和 NSSM（下载到 `C:\Tools\nssm`）。
+2. `pnpm install --frozen-lockfile`（无 pnpm 时通过 `npx pnpm@10.19.0`）与前端构建 `dist/`。
+3. 在临时目录用 `npm ci --ignore-scripts` 安装后端依赖，并从 npmmirror / GitHub Releases 下载匹配当前 Node ABI 的 `better-sqlite3` 预编译二进制，先验证能打开内存数据库，再短暂停服务原子替换 `node_modules`（失败自动回滚）。
+4. 注册 NSSM 服务（开机自启、崩溃 5 秒后重启、日志按 10MB 轮转），自动生成 48 位随机 `JWT_SECRET`，默认写入 `HOST=127.0.0.1`。
+5. 健康检查 `http://localhost:<Port>/api/health`（要求 `status=ok` 且 `ready=true`）。
 
-看到绿色 **发布完成** 即成功。验证：
+> **老服务升级特别注意**：无 `-Install` 的日常更新只重启已有服务，不会重写服务环境变量。如果旧版本服务曾监听 `0.0.0.0` 或仍暴露防火墙端口，可运行 `.\deploy.ps1 -Install` 重新注册（会使在线用户 JWT 失效，需重新登录），并用管理员 PowerShell 删除旧防火墙规则 `Remove-NetFirewallRule -DisplayName xyzw-web-helper`（确认不再需要后执行）。
 
-```powershell
-Invoke-RestMethod http://localhost:3001/api/health
-# 期望：status=ok
-```
+浏览器访问 `http://localhost:3001`，注册首个账号（12–128 位密码）即可使用。
 
-浏览器访问 `http://<本机或服务器IP>:3001`，进入"云端任务"注册账号即可使用。
+### 3. 修改 NSSM 环境变量（例如 `ALLOW_REGISTER`）
 
-## 三、日常更新（发新版）
-
-将 ZIP 内 `xyzw-web-helper` 的内容覆盖到现有服务对应的项目目录。更新前可在服务停止时备份整个 `server/data/` 目录。沿用原来的服务端口。脚本会先构建前端、准备后端依赖，再暂停服务切换依赖，最后检查服务是否就绪。
+不要用只含单个变量的 `nssm set ... AppEnvironmentExtra`，那会覆盖原有 `JWT_SECRET` 等全部环境变量。推荐图形界面编辑：
 
 ```powershell
-# 本地：改完代码后
-.\deploy.ps1 -Pack
-# 拷 zip 到目标机解压覆盖，然后目标机管理员 PowerShell：
-.\deploy.ps1          # 更新已注册的服务（默认 3001，自定义端口沿用 -Port）
-```
-
-前端小改动也可以只覆盖 `dist\` 目录后执行 `nssm restart xyzw-web-helper`。
-
-## 四、本地电脑自托管
-
-本地电脑同样可以用上面首次部署流程把服务注册在本机（本机直接在项目目录运行 `.\deploy.ps1` 即可，无需打包拷贝），
-定时任务由服务端进程执行，**不需要浏览器开着**。运行条件：
-
-| 操作 | 定时任务 |
-|------|---------|
-| Win+L 锁屏 / 关显示器 | ✅ 正常执行（服务在 Session 0，与桌面会话无关） |
-| **睡眠 / 休眠** | ❌ 进程冻结，任务错过且不补跑 |
-| 关机 / 重启 | ❌ 停止（开机后 NSSM 自动拉起，错过的不补跑） |
-
-**务必把电源计划的"睡眠"设为从不**：设置 → 系统 → 电源 → 睡眠时间设为"从不"。
-
-注意事项：
-- 本机与云服务器的数据**完全独立**（各自 `server\data\` 数据库），账号/任务需分别配置
-- 同一个游戏号只选一边挂，两边同时连会互相顶下线
-
-## 五、服务管理（NSSM）
-
-服务名：`xyzw-web-helper`
-
-```powershell
-nssm status xyzw-web-helper       # 查看状态
-nssm restart xyzw-web-helper      # 重启
-nssm stop xyzw-web-helper         # 停止
-nssm start xyzw-web-helper        # 启动
-nssm edit xyzw-web-helper         # 图形界面改配置
-```
-
-| 路径 | 说明 |
-|------|------|
-| `server\logs\service-out.log` | 标准输出日志（10MB 轮转） |
-| `server\logs\service-err.log` | 错误日志（排查崩溃先看这里） |
-| `server\data\xyzw.db` | **全部业务数据**（账号、定时任务、设置），备份这个文件即可 |
-
-## 六、常见问题排查
-
-### 1. 健康检查失败，日志报 `ERR_DLOPEN_FAILED ... NODE_MODULE_VERSION`
-
-**原因**：better-sqlite3 二进制与 Node 版本不匹配（ABI 不一致）。
-
-**解决**：确认 `node -v` 是 22+，删除 `server\node_modules` 后重新 `.\deploy.ps1`
-（脚本会自动按 Node 版本下载匹配 ABI 的预编译：22→v127，23→v131，24→v137）。
-
-### 2. 日志报 `Cannot find package 'express'`
-
-**原因**：上次 `npm install` 中途失败（better-sqlite3 编译失败会中断整个安装），依赖没装齐。
-
-**解决**：
-
-```powershell
-cd C:\xy\xyzw-web-helper\server
-Remove-Item -Recurse -Force node_modules
-cd ..
-.\deploy.ps1
-```
-
-新版脚本用 `--ignore-scripts` 装依赖 + 手动放置预编译二进制，不会因编译失败中断。
-
-### 3. 手动执行命令报 `$env :xxx` 语法错误
-
-从聊天窗口/网页复制命令时 `$env:` 中间被插入空格导致。避免复制带 `$env:` 的命令，
-优先直接运行脚本（脚本内部的赋值不受影响）。
-
-### 4. 服务状态显示 `Paused` 且无法访问
-
-服务进程启动即崩溃进入暂停。查看错误日志定位：
-
-```powershell
-Get-Content C:\xy\xyzw-web-helper\server\logs\service-err.log -Tail 30
+nssm edit xyzw-web-helper
+# 在 Environment 标签页追加一行：ALLOW_REGISTER=false，保留原有 NODE_ENV / PORT / HOST / JWT_SECRET
 nssm restart xyzw-web-helper
 ```
 
-### 5. 定时任务到点没执行
+NSSM 服务没有设置 `ALLOW_REGISTER` 时，默认仅在数据库为空时允许注册首用户；创建首用户后已自动关闭公开注册。
 
-排查顺序：
-1. 服务是否在跑：`nssm status xyzw-web-helper`
-2. 电脑是否睡眠过（睡眠 = 任务错过，不补跑）
-3. 时区：调度固定 **Asia/Shanghai**
-4. 任务是否"已启用"，cron 是否正确（`0 6 * * *` = 每天 6:00）
+### 4. 本地电脑自托管注意
 
-### 6. 外网访问不到
+- 锁屏/关显示器不影响服务运行；**Windows 睡眠/休眠会冻结进程并错过定时任务**（当前设计不做错过补跑），关机/重启后由 NSSM 自动拉起但错过的任务同样不补跑。建议将电源计划睡眠设为「从不」。
+- 同一游戏账号不要同时在本机和云端服务器两边挂机，也不要一边在服务端跑云端任务、一边在浏览器本地跑批量任务，否则可能互相顶号。
 
-- 云服务器：控制台**安全组**放行入站 TCP 3001（服务器本地防火墙脚本已配好）
-- 安全建议：安全组源地址限制为自己的出口 IP；长期使用建议加域名 + HTTPS 反向代理
-- 内网服务器：需路由器端口映射或 frp 内网穿透
+### 5. 直接手动运行 Node（不用 NSSM）
 
-## 七、安全与数据
+```bash
+cd server
+npm ci
+cd ..
+npm run build
 
-- 所有游戏 Token 存储在目标机本地数据库，不出现在代码里
-- 登录密码使用 bcrypt 哈希；服务首次注册时自动生成随机 `JWT_SECRET` 并固化到服务配置
-- 定期备份 `server\data\xyzw.db`（复制文件即可，相当于旧版 bak 目录，一个文件搞定）
-- 更新代码 / 重新解压 zip 都不会覆盖 `server\data\`（打包时已排除）
+# Windows PowerShell（后端默认 HOST 是 0.0.0.0，本机自托管建议显式指定 127.0.0.1）
+$env:HOST="127.0.0.1"; $env:PORT="3001"; $env:JWT_SECRET="替换为至少32位随机字符串"; node server/index.js
+```
+
+后端不会自动读取 `.env`；如需 `.env.server`，请使用 Node 22+ 的 `node --env-file=.env.server server/index.js`。
+
+### 6. Windows 常见问题
+
+| 现象 | 原因与处理 |
+|------|-----------|
+| `ERR_DLOPEN_FAILED ... NODE_MODULE_VERSION` | `better-sqlite3` 与 Node ABI 不匹配（Node 22=v127，Node 24=v137）。确认 `node -v` 为 22+，删除 `server\node_modules` 后重新运行 `.\deploy.ps1` |
+| 服务状态 `Paused` / 启动即退出 | 查看 `server\logs\service-err.log` 尾部日志后执行 `nssm restart xyzw-web-helper`；常见原因是端口被占用或杀毒软件拦截 |
+| 提示 `Cannot find package 'express'` | 上次依赖安装中断。删除 `server\node_modules` 后重新执行 `.\deploy.ps1`（脚本会在临时目录装齐再切换） |
+| 外网访问不到 | 确认是否用了 `-OpenFirewall`（默认只听 `127.0.0.1`）；云服务器还需放行安全组入站端口。公网优先按第四节加 HTTPS 反代 |
+| 定时任务到点没执行 | 检查服务是否在运行、机器是否睡眠过、任务是否启用及 cron 是否正确（调度固定 `Asia/Shanghai`） |
+
+---
+
+## 六、数据备份、恢复与路径
+
+### 关键文件
+
+| 路径 | 内容 |
+|------|------|
+| `server\data\xyzw.db`（Docker 中为 `/app/data/xyzw.db`） | 用户、密码哈希、Token、BIN、分组、KV 设置、定时任务与执行结果 |
+| `server\data\.jwt_secret`（Docker 中为 `/app/data/.jwt_secret`） | 未显式设置 `JWT_SECRET` 时自动生成的 JWT 密钥；丢失会导致旧 JWT 失效（用户重登即可） |
+| `server\logs\service-out.log` / `service-err.log` | NSSM 标准输出与错误日志 |
+
+数据库启用了 SQLite WAL 模式，运行期间可能同时存在 `xyzw.db-wal` 和 `xyzw.db-shm`。为得到一致快照，**推荐先停止服务再复制整个 `data` 目录**：
+
+```powershell
+# Windows NSSM（推荐同时备份整个 data 目录，含 .jwt_secret）
+nssm stop xyzw-web-helper
+Copy-Item -Recurse -Force server\data "D:\backup\xyzw-data-$(Get-Date -Format yyyyMMdd-HHmmss)"
+nssm start xyzw-web-helper
+```
+
+Docker 可用临时容器打包卷（先 `stop api` 再备份、备份后 `start api`）：
+
+```bash
+docker compose -f docker-compose.ghcr.yml stop api
+docker run --rm -v xyzw_auto_script_xyzw-data:/data:ro -v "$PWD/backup":/backup alpine \
+  tar czf /backup/xyzw-data-$(date +%Y%m%d-%H%M%S).tar.gz -C /data .
+docker compose -f docker-compose.ghcr.yml start api
+```
+
+> 卷名前缀取决于项目目录名（Compose 默认用目录名作 project name），可用 `docker volume ls` 确认实际卷名。
+
+### 直接查看数据库
+
+用 DB Browser for SQLite / DBeaver 打开数据库副本即可。主要表：`users`（`password_hash` 为 PBKDF2 哈希）、`tokens`、`token_groups`、`bin_data`（BIN BLOB）、`scheduled_tasks`、`kv`（联合主键 `key + user_id`）。**不要手动修改表结构或直接改 `password_hash`**；删除用户也没有数据库外键级联，只删 `users` 行会留下孤儿 Token/任务记录，日常管理请通过页面删除对应账号与任务。
+
+## 七、服务管理速查
+
+```powershell
+nssm status xyzw-web-helper
+nssm restart xyzw-web-helper
+nssm stop xyzw-web-helper
+nssm start xyzw-web-helper
+Invoke-RestMethod http://localhost:3001/api/health
+```

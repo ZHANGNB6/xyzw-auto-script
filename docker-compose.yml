@@ -3,10 +3,14 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.api
-    image: ${XYZW_API_IMAGE:-xyzw-web-helper-api:latest}
+    image: ${XYZW_API_IMAGE:-xyzw-auto-script-api:local}
     restart: unless-stopped
     environment:
       JWT_SECRET: ${JWT_SECRET:-}
+      ALLOW_REGISTER: ${ALLOW_REGISTER:-}
+      ALLOW_PRIVATE_SOURCE_URL: ${ALLOW_PRIVATE_SOURCE_URL:-false}
+      ALLOW_INSECURE_WS: ${ALLOW_INSECURE_WS:-false}
+      TRUST_PROXY: "1"
     volumes:
       - xyzw-data:/app/data
     healthcheck:
@@ -18,7 +22,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.web
-    image: ${XYZW_WEB_IMAGE:-xyzw-web-helper-web:latest}
+    image: ${XYZW_WEB_IMAGE:-xyzw-auto-script-web:local}
     restart: unless-stopped
     depends_on:
       api:

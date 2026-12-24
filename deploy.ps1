@@ -3,7 +3,8 @@
 # 用法：
 #   .\deploy.ps1 -Pack        # 本地（开发机）：打包 zip（自动排除 node_modules/运行数据）
 #   .\deploy.ps1              # 目标机：智能发布（环境缺啥装啥 → 构建 → 依赖 → 服务没装就装/已装就重启）
-#   .\deploy.ps1 -Setup       # 目标机：仅环境准备（Node 22 + NSSM + 防火墙）
+#   .\deploy.ps1 -Setup       # 目标机：仅环境准备（Node 22 + NSSM）
+#   默认仅监听 127.0.0.1 且不新增防火墙入站规则；确需局域网/公网访问时显式加 -OpenFirewall
 #   .\deploy.ps1 -Install     # 目标机：发布并强制重新注册服务（改服务配置时用）
 #
 # 除 -Pack 外均需管理员 PowerShell。
@@ -14,7 +15,8 @@ param(
     [switch]$Setup,
     [switch]$Install,
     [string]$ProjectDir = $PSScriptRoot,
-    [int]$Port = 3001
+    [int]$Port = 3001,
+    [switch]$OpenFirewall
 )
 
 $ErrorActionPreference = "Stop"
@@ -114,7 +116,7 @@ function Pack-Release {
     Write-Host "下一步:"
     Write-Host "  1. 把 zip 拷到目标机（远程桌面直接复制粘贴），解压到部署目录"
     Write-Host "  2. 目标机管理员 PowerShell 进入解压目录，运行: .\deploy.ps1"
-    Write-Host "  3. 访问 http://<目标机IP>:$Port"
+    Write-Host "  3. 默认本机访问 http://localhost:$Port；如需局域网访问，在目标机显式运行 .\deploy.ps1 -OpenFirewall -Install"
 }
 
 if ($Pack) { Pack-Release; exit 0 }
@@ -170,14 +172,21 @@ if (Get-Command nssm -ErrorAction SilentlyContinue) {
     Write-Host "NSSM 已安装到 $nssmDir" -ForegroundColor Green
 }
 
-# 防火墙
+# 防火墙：默认不开放入站，只有显式指定 -OpenFirewall 才添加规则
 $ruleName = "xyzw-web-helper"
-if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound `
-        -Protocol TCP -LocalPort $Port -Action Allow | Out-Null
-    Write-Host "防火墙规则已添加（TCP $Port）" -ForegroundColor Green
+if ($OpenFirewall) {
+    if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName $ruleName -Direction Inbound `
+            -Protocol TCP -LocalPort $Port -Action Allow | Out-Null
+        Write-Host "防火墙规则已添加（TCP $Port）" -ForegroundColor Yellow
+    } else {
+        Write-Host "防火墙规则已存在" -ForegroundColor Green
+    }
 } else {
-    Write-Host "防火墙规则已存在" -ForegroundColor Green
+    Write-Host "未添加防火墙入站规则（默认仅监听 127.0.0.1；如需局域网访问请加 -OpenFirewall）" -ForegroundColor Green
+    if (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue) {
+        Write-Warning "检测到历史遗留防火墙规则 $ruleName，请确认是否仍需对外暴露端口 $Port。"
+    }
 }
 }
 
@@ -344,7 +353,8 @@ if ($serviceExists -and -not $Install) {
     nssm set $ServiceName AppDirectory $ServerDir
     nssm set $ServiceName DisplayName "XYZW Web Helper (前端+后端)"
     nssm set $ServiceName Description "咸鱼之王助手：Express API + WebSocket 推送 + 前端静态托管"
-    nssm set $ServiceName AppEnvironmentExtra "NODE_ENV=production" "PORT=$Port" "JWT_SECRET=$jwtSecret"
+    $bindHost = if ($OpenFirewall) { "0.0.0.0" } else { "127.0.0.1" }
+    nssm set $ServiceName AppEnvironmentExtra "NODE_ENV=production" "PORT=$Port" "HOST=$bindHost" "JWT_SECRET=$jwtSecret"
     nssm set $ServiceName AppStdout (Join-Path $LogDir "service-out.log")
     nssm set $ServiceName AppStderr (Join-Path $LogDir "service-err.log")
     nssm set $ServiceName AppRotateFiles 1

@@ -6,9 +6,10 @@
 export function createServerDeps(gameManager, db, userId, options = {}) {
   const { pushService, tokenIds = [], maxActive = 3, commandDelay = 500, taskDelay = 1000, session } = options;
 
-  // 从数据库读取所有 token
-  const allTokens = db.getAllTokens(userId);
-  const selectedIds = tokenIds.length > 0 ? tokenIds : allTokens.map(t => t.id);
+  // 从数据库读取当前用户的 token，并二次过滤传入 tokenIds，防止历史快照或调用方传入他人账号 ID
+  const allTokens = db.getAllTokens(userId) || [];
+  const ownedIds = new Set(allTokens.map(t => t.id));
+  const selectedIds = tokenIds.length > 0 ? [...new Set(tokenIds)].filter(id => ownedIds.has(id)) : allTokens.map(t => t.id);
 
   // 日志收集
   const logs = [];

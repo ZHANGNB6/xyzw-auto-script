@@ -188,14 +188,17 @@ function createTaskEnvironment(task, userId, db, gameManager, session) {
 
 // All trigger paths use this scheduler. Account leases are held outside module cleanup.
 export async function executeScheduledTask(task, userId, db, gameManager) {
-  const ids = [...new Set(task.tokenIds || [])];
+  const requestedIds = [...new Set(task.tokenIds || [])];
   const selected = task.settings?.selectedTasks || [];
-  if (!ids.length || !selected.length) return { status: 'skip', reason: '未选择账号或任务', results: [] };
+  if (!requestedIds.length || !selected.length) return { status: 'skip', reason: '未选择账号或任务', results: [] };
+  const tokens = (db.getAllTokens(userId) || []).filter(t => requestedIds.includes(t.id));
+  const ownedIdSet = new Set(tokens.map(t => t.id));
+  const ids = requestedIds.filter(id => ownedIdSet.has(id));
+  if (!ids.length) return { status: 'skip', reason: '未选择有效归属账号', results: [] };
   const mode = task.settings?.executionMode === 'account' ? 'account' : 'task';
   const maxActive = Math.max(1, Math.floor(Number(task.batchSettings?.maxActive ?? task.settings?.maxActive) || 3));
   const results = new Map(selected.map(name => [name, []]));
   const logs = [];
-  const tokens = db.getAllTokens(userId);
   const runAccount = async (id, names) => {
     const release = await acquireAccount(gameManager, userId, id);
     const session = createAccountSession(gameManager, userId, id);

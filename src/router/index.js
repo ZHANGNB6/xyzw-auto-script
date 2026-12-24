@@ -310,7 +310,7 @@ const my_routes = [
   // 兼容旧路由
   {
     path: "/register",
-    redirect: "/login",
+    redirect: { path: "/login", query: { mode: "register" } },
   },
   {
     path: "/game-roles",

@@ -39,7 +39,11 @@ export class SaltFieldService {
   }
 
   setEnabledTokens(userId, tokenIds) {
-    const list = Array.isArray(tokenIds) ? tokenIds : [];
+    const raw = Array.isArray(tokenIds) ? tokenIds : [];
+    const owned = typeof this.db.getAllTokens === 'function'
+      ? new Set((this.db.getAllTokens(userId || '') || []).map(t => t.id))
+      : null;
+    const list = [...new Set(raw.filter(id => typeof id === 'string' && (!owned || owned.has(id))))];
     this.db.setKV(KV_KEY, list, userId || '');
     return list;
   }
@@ -50,14 +54,21 @@ export class SaltFieldService {
     return r.getStatus();
   }
 
-  getAllStatus() {
+  getAllStatus(userId) {
     const out = {};
-    for (const [tokenId, r] of this.runners) out[tokenId] = r.getStatus();
+    if (!userId) return out;
+    for (const [tokenId, r] of this.runners) {
+      const owner = r.userId ?? r._userId;
+      if (owner === userId) out[tokenId] = r.getStatus();
+    }
     return out;
   }
 
   /** 启动单个账号创地 */
   async start(tokenId, userId, tokenName) {
+    if (!userId || (typeof this.db.getToken === 'function' && !this.db.getToken(tokenId, userId))) {
+      return { ok: false, msg: 'not found' };
+    }
     const exist = this.runners.get(tokenId);
     if (exist && exist.running) return { ok: false, msg: '该账号盐场创地已在运行' };
 
@@ -87,8 +98,9 @@ export class SaltFieldService {
     return { ok: true, msg: '已启动盐场创地' };
   }
 
-  stop(tokenId) {
+  stop(tokenId, userId) {
     const r = this.runners.get(tokenId);
+    if (r && userId !== undefined && (r.userId ?? r._userId) !== userId) return { ok: false, msg: 'not found' };
     if (r) r.stop();
     return { ok: true };
   }
@@ -107,7 +119,8 @@ export class SaltFieldService {
       const tokenIds = this.getEnabledTokens(u.id);
       for (const tokenId of tokenIds) {
         const tk = this.db.getToken(tokenId, u.id || '');
-        const name = tk?.name || tokenId;
+        if (!tk) continue;
+        const name = tk.name || tokenId;
         try {
           let status = this.gm.getConnectionStatus(tokenId);
           if (status !== 'connected') {
@@ -134,7 +147,8 @@ export class SaltFieldService {
       const tokenIds = this.getEnabledTokens(u.id);
       for (const tokenId of tokenIds) {
         const tk = this.db.getToken(tokenId, u.id || '');
-        await this.start(tokenId, u.id, tk?.name);
+        if (!tk) continue;
+        await this.start(tokenId, u.id, tk.name);
         await sleep(1500); // 控制并发节奏，避免同IP大量连接
       }
     }

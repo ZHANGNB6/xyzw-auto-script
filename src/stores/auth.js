@@ -22,78 +22,8 @@ export const useAuthStore = defineStore("auth", () => {
   const isAuthenticated = computed(() => !!token.value && !!user.value);
   const userInfo = computed(() => user.value);
 
-  // 登录 - 移除API调用，使用本地认证
-  const login = async (credentials) => {
-    try {
-      isLoading.value = true;
-
-      // 模拟本地认证逻辑
-      const mockUser = {
-        id: `local_user_${Date.now()}`,
-        username: credentials.username,
-        email: credentials.email || `${credentials.username}@local.game`,
-        avatar: "/icons/xiaoyugan.png",
-        createdAt: new Date().toISOString(),
-      };
-
-      const mockToken = `local_token_${Date.now()}_${Math.random()
-        .toString(36)
-        .substr(2, 9)}`;
-
-      token.value = mockToken;
-      user.value = mockUser;
-
-      // 保存到本地存储
-      localStorage.setItem("token", token.value);
-      localStorage.setItem("user", JSON.stringify(user.value));
-
-      // 同时保存到token管理器
-      localTokenStore.setUserToken(mockToken);
-
-      return { success: true };
-    } catch (error) {
-      console.error("登录错误:", error);
-      return { success: false, message: "本地认证失败" };
-    } finally {
-      isLoading.value = false;
-    }
-  };
-
-  // 注册 - 移除API调用，使用本地注册
-  const register = async (userInfo) => {
-    try {
-      isLoading.value = true;
-
-      // 检查用户名是否已存在（简单的本地检查）
-      const existingUsers = JSON.parse(
-        localStorage.getItem("registeredUsers") || "[]",
-      );
-      const userExists = existingUsers.some(
-        (u) => u.username === userInfo.username,
-      );
-
-      if (userExists) {
-        return { success: false, message: "用户名已存在" };
-      }
-
-      // 保存新用户信息到本地
-      const newUser = {
-        ...userInfo,
-        id: `user_${Date.now()}`,
-        createdAt: new Date().toISOString(),
-      };
-
-      existingUsers.push(newUser);
-      localStorage.setItem("registeredUsers", JSON.stringify(existingUsers));
-
-      return { success: true, message: "注册成功，请登录" };
-    } catch (error) {
-      console.error("注册错误:", error);
-      return { success: false, message: "本地注册失败" };
-    } finally {
-      isLoading.value = false;
-    }
-  };
+  // 登录与注册统一走服务端接口（见 api/serverApi.js 与 useCloudAuth），
+  // 不再提供本地伪造登录或把明文密码写入 localStorage 的旧方法。
 
   // 登出
   const logout = () => {
@@ -139,6 +69,8 @@ export const useAuthStore = defineStore("auth", () => {
 
   // 初始化认证状态 - 移除API验证，使用本地验证
   const initAuth = async () => {
+    // 清理旧版本地模拟注册遗留的明文凭据
+    localStorage.removeItem("registeredUsers");
     const savedUser = localStorage.getItem("user");
     if (token.value && savedUser) {
       try {
@@ -163,8 +95,6 @@ export const useAuthStore = defineStore("auth", () => {
     userInfo,
 
     // 方法
-    login,
-    register,
     logout,
     fetchUserInfo,
     initAuth,

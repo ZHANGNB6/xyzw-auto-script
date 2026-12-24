@@ -62,8 +62,9 @@ import { responseToCommandMap } from "../../src/utils/commandResponseMap.js";
 export { CommandRegistry };
 
 export class XyzwWebSocketClient {
-  constructor({ url, utils, heartbeatMs = 5000 }) {
+  constructor({ url, utils, heartbeatMs = 5000, lookup = null }) {
     this.url = url;
+    this.lookup = lookup;
     this.utils = utils;
     this.enc = this.utils?.getEnc ? this.utils.getEnc("auto") : undefined;
 
@@ -96,7 +97,7 @@ export class XyzwWebSocketClient {
   init() {
     wsLogger.info(`连接: ${this.url.split("?")[0]}`);
 
-    this.socket = new WebSocket(this.url);
+    this.socket = this.lookup ? new WebSocket(this.url, { lookup: this.lookup }) : new WebSocket(this.url);
 
     this.socket.on('open', () => {
       wsLogger.info("连接成功");

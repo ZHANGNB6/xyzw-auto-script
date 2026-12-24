@@ -34,7 +34,7 @@
             v-model:value="form.password"
             type="password"
             show-password-on="click"
-            placeholder="密码"
+            :placeholder="isRegisterMode ? '密码（12-128位）' : '密码'"
             :disabled="submitting"
             :input-props="{
               autocomplete: isRegisterMode ? 'new-password' : 'current-password',
@@ -107,7 +107,16 @@ const form = reactive({
 
 const rules = {
   username: [{ required: true, message: "请输入用户名", trigger: "blur" }],
-  password: [{ required: true, message: "请输入密码", trigger: "blur" }],
+  password: [{
+    validator: (_rule, value) => {
+      if (!value) return new Error("请输入密码");
+      if (isRegisterMode.value && (value.length < 12 || value.length > 128)) {
+        return new Error("注册密码长度须为 12-128 位");
+      }
+      return true;
+    },
+    trigger: "blur",
+  }],
 };
 
 const isMobileDevice = () =>
@@ -175,7 +184,7 @@ onMounted(async () => {
   try {
     const st = await authApi.status();
     allowRegister.value = Boolean(st?.allowRegister);
-    if (!st?.hasUsers && st?.allowRegister) {
+    if (st?.allowRegister && (route.query.mode === 'register' || !st?.hasUsers)) {
       isRegisterMode.value = true;
     }
   } catch {

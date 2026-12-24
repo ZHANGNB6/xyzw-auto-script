@@ -37,7 +37,11 @@ export class ForceOnlineService {
   }
 
   setEnabledTokens(userId, tokenIds) {
-    const list = Array.isArray(tokenIds) ? tokenIds : [];
+    const raw = Array.isArray(tokenIds) ? tokenIds : [];
+    const owned = typeof this.db.getAllTokens === 'function'
+      ? new Set((this.db.getAllTokens(userId || '') || []).map(t => t.id))
+      : null;
+    const list = [...new Set(raw.filter(id => typeof id === 'string' && (!owned || owned.has(id))))];
     this.db.setKV(KV_KEY, list, userId || '');
     // 记录每个号归属的 userId，供重连使用
     for (const id of list) this.userOf.set(id, userId || '');
@@ -58,6 +62,9 @@ export class ForceOnlineService {
 
   /** 开/关单个号 */
   async setOne(tokenId, userId, enabled, tokenName) {
+    if (typeof this.db.getToken === 'function' && !this.db.getToken(tokenId, userId)) {
+      return { ok: false, msg: 'not found' };
+    }
     const list = new Set(this.getEnabledTokens(userId));
     if (enabled) list.add(tokenId); else list.delete(tokenId);
     this.setEnabledTokens(userId, [...list]);
@@ -74,9 +81,12 @@ export class ForceOnlineService {
     return { ok: true, enabled };
   }
 
-  getAllStatus() {
+  getAllStatus(userId) {
     const out = {};
-    for (const id of this._allEnabledSet()) {
+    if (!userId) return out;
+    const ids = this.getEnabledTokens(userId);
+    for (const id of ids) {
+      if (typeof this.db.getToken === 'function' && !this.db.getToken(id, userId)) continue;
       out[id] = { enabled: true, status: this.gm.getConnectionStatus(id), fail: this.failCount.get(id) || 0 };
     }
     return out;
@@ -104,6 +114,8 @@ export class ForceOnlineService {
     if (this.reconnecting.has(tokenId)) return;
     if (this.gm.getConnectionStatus(tokenId) === 'connected') return;
     const userId = this.userOf.get(tokenId) || '';
+    if (!userId || !this.getEnabledTokens(userId).includes(tokenId)) return;
+    if (typeof this.db.getToken === 'function' && !this.db.getToken(tokenId, userId)) return;
     this.reconnecting.add(tokenId);
     try {
       const ok = await this.gm.connectWithRetry(tokenId, userId, 1);

@@ -96,9 +96,9 @@ jspm_packages/
 
 # dotenv environment variable files
 .env
-.env.development
-.env.test
-.env.production
+.env.*
+!.env.example
+!.env.docker.example
 .env.local
 .env.*.local
 

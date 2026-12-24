@@ -4,7 +4,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SECRET_FILE = path.resolve(__dirname, '..', 'data', '.jwt_secret');
+const DB_PATH = process.env.XYZW_DB_PATH || '';
+const DATA_DIR = DB_PATH && DB_PATH !== ':memory:' ? path.dirname(DB_PATH) : path.resolve(__dirname, '..', 'data');
+const SECRET_FILE = path.join(DATA_DIR, '.jwt_secret');
+const LEGACY_SECRET_FILE = path.resolve(__dirname, '..', 'data', '.jwt_secret');
 
 function resolveJwtSecret() {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
@@ -13,8 +16,14 @@ function resolveJwtSecret() {
       const saved = fs.readFileSync(SECRET_FILE, 'utf8').trim();
       if (saved.length >= 16) return saved;
     }
+    // 升级兼容：优先复用旧位置的 secret，并复制到 SQLite 所在的持久化数据目录
+    let generated = null;
+    if (LEGACY_SECRET_FILE !== SECRET_FILE && fs.existsSync(LEGACY_SECRET_FILE)) {
+      const legacy = fs.readFileSync(LEGACY_SECRET_FILE, 'utf8').trim();
+      if (legacy.length >= 16) generated = legacy;
+    }
+    if (!generated) generated = 'xyzw_' + crypto.randomBytes(32).toString('hex');
     fs.mkdirSync(path.dirname(SECRET_FILE), { recursive: true });
-    const generated = 'xyzw_' + crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
     return generated;
   } catch {
@@ -37,14 +46,23 @@ function sign(payload) {
 }
 
 export function verifyToken(token) {
-  if (typeof token !== "string") return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const sig = crypto.createHmac('sha256', JWT_SECRET).update(parts[0] + '.' + parts[1]).digest('base64url');
-  if (sig !== parts[2]) return null;
-  const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
-  if (payload.exp < Date.now()) return null;
-  return payload;
+  if (typeof token !== 'string' || token.length > 8192) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    if (header?.alg !== 'HS256' || header?.typ !== 'JWT') return null;
+    const expected = crypto.createHmac('sha256', JWT_SECRET).update(parts[0] + '.' + parts[1]).digest('base64url');
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    const actualBuf = Buffer.from(parts[2], 'utf8');
+    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (!payload || typeof payload !== 'object' || typeof payload.userId !== 'string' || !payload.userId) return null;
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
 }
 
 export function createToken(userId, username) {

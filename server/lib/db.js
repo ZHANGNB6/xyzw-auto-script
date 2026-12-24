@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
+import { hashPassword, needsPasswordRehash, verifyPasswordHash } from './passwords.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = process.env.XYZW_DB_PATH || path.join(__dirname, '..', 'data', 'xyzw.db');
@@ -53,9 +54,10 @@ sqlite.exec(`
   );
 
   CREATE TABLE IF NOT EXISTS kv (
-    key TEXT PRIMARY KEY,
+    key TEXT NOT NULL,
     user_id TEXT NOT NULL DEFAULT '',
-    value TEXT
+    value TEXT,
+    PRIMARY KEY (key, user_id)
   );
 
   CREATE TABLE IF NOT EXISTS bin_data (
@@ -80,25 +82,34 @@ sqlite.exec(`
   );
 `);
 
-function hashPassword(password, salt) {
-  return crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
-}
-
 try { sqlite.exec('ALTER TABLE tokens ADD COLUMN user_id TEXT NOT NULL DEFAULT ""'); } catch {}
 try { sqlite.exec('ALTER TABLE token_groups ADD COLUMN user_id TEXT NOT NULL DEFAULT ""'); } catch {}
 try { sqlite.exec('ALTER TABLE kv ADD COLUMN user_id TEXT NOT NULL DEFAULT ""'); } catch {}
 try { sqlite.exec('ALTER TABLE bin_data ADD COLUMN user_id TEXT NOT NULL DEFAULT ""'); } catch {}
+
+// 早期 kv 以 key 作为全局主键，多用户同名 key 会互相覆盖；迁移为 (key, user_id) 联合主键。
+const kvPkCols = sqlite.prepare('PRAGMA table_info(kv)').all().filter(col => col.pk > 0).sort((a, b) => a.pk - b.pk).map(col => col.name);
+if (kvPkCols.length === 1 && kvPkCols[0] === 'key') {
+  sqlite.transaction(() => {
+    sqlite.exec('ALTER TABLE kv RENAME TO kv_legacy_key_pk');
+    sqlite.exec(`CREATE TABLE kv (key TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', value TEXT, PRIMARY KEY (key, user_id))`);
+    sqlite.exec('INSERT OR IGNORE INTO kv (key, user_id, value) SELECT key, COALESCE(user_id, \'\'), value FROM kv_legacy_key_pk');
+    sqlite.exec('DROP TABLE kv_legacy_key_pk');
+  })();
+}
 
 try { sqlite.exec('CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id)'); } catch {}
 try { sqlite.exec('CREATE INDEX IF NOT EXISTS idx_groups_user ON token_groups(user_id)'); } catch {}
 try { sqlite.exec('CREATE INDEX IF NOT EXISTS idx_kv_user ON kv(user_id)'); } catch {}
 try { sqlite.exec('CREATE INDEX IF NOT EXISTS idx_bin_user ON bin_data(user_id)'); } catch {}
 
+export { needsPasswordRehash } from './passwords.js';
+
 export const db = {
-  createUser(username, password) {
+  async createUser(username, password) {
     const id = 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
     const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = hashPassword(password, salt);
+    const passwordHash = await hashPassword(password, salt);
     sqlite.prepare('INSERT INTO users (id, username, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)').run(id, username, passwordHash, salt, new Date().toISOString());
     return { id, username };
   },
@@ -107,8 +118,14 @@ export const db = {
     return sqlite.prepare('SELECT * FROM users WHERE username = ?').get(username) || null;
   },
 
-  verifyPassword(user, password) {
-    return hashPassword(password, user.salt) === user.password_hash;
+  async verifyPassword(user, password) {
+    return verifyPasswordHash(user.password_hash, password, user.salt);
+  },
+
+  async updatePasswordHash(userId, password) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = await hashPassword(password, salt);
+    sqlite.prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?').run(passwordHash, salt, userId);
   },
 
   getAllUsers() {
@@ -126,6 +143,11 @@ export const db = {
   getToken(id, userId) {
     const row = sqlite.prepare('SELECT * FROM tokens WHERE id = ? AND user_id = ?').get(id, userId);
     return row ? rowToToken(row) : null;
+  },
+
+  getTokenById(id) {
+    const row = sqlite.prepare('SELECT * FROM tokens WHERE id = ?').get(id);
+    return row ? { ...rowToToken(row), user_id: row.user_id } : null;
   },
 
   addToken(token, userId) {

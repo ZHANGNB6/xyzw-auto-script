@@ -15,7 +15,7 @@
               v-model:value="authForm.password"
               type="password"
               show-password-on="click"
-              placeholder="密码（至少8位）"
+              :placeholder="authMode === 'register' ? '密码（12-128位）' : '密码'"
               @keyup.enter="submitAuth"
             />
           </NFormItem>
@@ -451,8 +451,8 @@ async function submitAuth() {
     authError.value = "请输入用户名和密码";
     return;
   }
-  if (authForm.password.length < 8) {
-    authError.value = "密码至少 8 位";
+  if (authMode.value === "register" && (authForm.password.length < 12 || authForm.password.length > 128)) {
+    authError.value = "注册密码长度须为 12-128 位";
     return;
   }
   authLoading.value = true;

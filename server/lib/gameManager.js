@@ -4,6 +4,7 @@ import { isReadOnlyCommand } from './accountSessions.js';
 import { getGUtils } from './bonProtocol.js';
 import { registerDefaultCommands } from './commandRegistry.js';
 import { gameLogger, tokenLogger, wsLogger } from './logger.js';
+import { fetchJsonSafe, resolveSafeWebSocketLookup } from './safeHttp.js';
 import { CommandRegistry, XyzwWebSocketClient } from './xyzwWebSocket.js';
 
 const XOR_A = 2118920861;
@@ -117,11 +118,14 @@ export class GameManager {
     }
 
     const wsUrl = token.wsUrl || `wss://xxz-xyzw.hortorgames.com/agent?p=${encodeURIComponent(actualToken)}&e=x&lang=chinese`;
+    // 自定义 wsUrl 在服务端发起连接前校验目标 IP，防止借 WebSocket 探测/连接内网服务
+    const wsLookup = token.wsUrl ? await resolveSafeWebSocketLookup(token.wsUrl) : undefined;
 
     const client = new XyzwWebSocketClient({
       url: wsUrl,
       utils: this.g_utils,
       heartbeatMs: 5000,
+      lookup: wsLookup,
     });
 
     const registry = registerDefaultCommands(new CommandRegistry(this.g_utils, "x"));
@@ -491,9 +495,9 @@ export class GameManager {
       if (!token) return false;
       if (token.importMethod === 'url' && token.sourceUrl) {
         wsLogger.info(`刷新 sourceUrl token [${tokenId}]`);
-        const resp = await axios.get(token.sourceUrl, { timeout: 10000 });
-        if (resp.data?.token) {
-          this.db.updateToken(tokenId, { token: resp.data.token }, userId);
+        const data = await fetchJsonSafe(token.sourceUrl, { timeoutMs: 10000, maxBytes: 256 * 1024, maxRedirects: 3 });
+        if (data?.token) {
+          this.db.updateToken(tokenId, { token: data.token }, userId);
           wsLogger.info(`sourceUrl token 刷新成功 [${tokenId}]`);
           return true;
         }

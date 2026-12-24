@@ -24,7 +24,9 @@ const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || '0.0.0.0';
 
 const app = express();
-app.use(cors());
+// Docker Nginx 反代时通过 TRUST_PROXY=1 获取真实客户端 IP（限流使用）；裸跑默认不信任 X-Forwarded-For
+if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1' ? 1 : process.env.TRUST_PROXY);
+app.use(cors(process.env.CORS_ORIGIN ? { origin: process.env.CORS_ORIGIN.split(',').map(s => s.trim()) } : undefined));
 app.use(express.json({ limit: '10mb' }));
 
 const httpServer = createServer(app);
@@ -44,13 +46,13 @@ gameManager.onOtherLoginHook = (tokenId) => pushLevelService.onOtherLogin(tokenI
 
 app.use('/api/auth', authRoutes(db));
 app.use('/api/token', authMiddleware, tokenRoutes(db, gameManager));
-app.use('/api/task', authMiddleware, taskRoutes(gameManager));
-app.use('/api/status', authMiddleware, statusRoutes(gameManager));
+app.use('/api/task', authMiddleware, taskRoutes(gameManager, db));
+app.use('/api/status', authMiddleware, statusRoutes(gameManager, db));
 app.use('/api/settings', authMiddleware, settingsRoutes(db));
 app.use('/api/scheduled-tasks', authMiddleware, scheduledTaskRoutes(db, gameManager));
 app.use('/api/push-level', authMiddleware, pushLevelRoutes(pushLevelService, db));
-app.use('/api/salt-field', authMiddleware, saltFieldRoutes(saltFieldService));
-app.use('/api/force-online', authMiddleware, forceOnlineRoutes(forceOnlineService));
+app.use('/api/salt-field', authMiddleware, saltFieldRoutes(saltFieldService, db));
+app.use('/api/force-online', authMiddleware, forceOnlineRoutes(forceOnlineService, db));
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', uptime: process.uptime(), ready: gameManager.ready });

@@ -8,6 +8,7 @@ config.global.plugins = [createPinia()]
 // Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
+  configurable: true,
   value: vi.fn().mockImplementation(query => ({
     matches: false,
     media: query,
@@ -28,6 +29,7 @@ const localStorageMock = {
   clear: vi.fn()
 }
 Object.defineProperty(window, 'localStorage', {
+  configurable: true,
   value: localStorageMock
 })
 
@@ -41,6 +43,7 @@ class IntersectionObserverMock {
   disconnect() {}
 }
 Object.defineProperty(window, 'IntersectionObserver', {
+  configurable: true,
   value: IntersectionObserverMock
 })
 
@@ -54,25 +57,31 @@ class ResizeObserverMock {
   disconnect() {}
 }
 Object.defineProperty(window, 'ResizeObserver', {
+  configurable: true,
   value: ResizeObserverMock
 })
 
 // Mock Notification
 Object.defineProperty(window, 'Notification', {
+  configurable: true,
   value: vi.fn().mockImplementation(() => ({
     close: vi.fn()
   }))
 })
 Object.defineProperty(window.Notification, 'permission', {
   value: 'default',
-  writable: true
+  writable: true,
+  configurable: true
 })
 Object.defineProperty(window.Notification, 'requestPermission', {
-  value: vi.fn().mockResolvedValue('granted')
+  value: vi.fn().mockResolvedValue('granted'),
+  writable: true,
+  configurable: true
 })
 
 // Mock navigator.serviceWorker
 Object.defineProperty(navigator, 'serviceWorker', {
+  configurable: true,
   value: {
     register: vi.fn().mockResolvedValue({
       scope: '/',
@@ -85,7 +94,8 @@ Object.defineProperty(navigator, 'serviceWorker', {
       active: {}
     }),
     controller: null,
-    addEventListener: vi.fn()
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn()
   }
 })
 

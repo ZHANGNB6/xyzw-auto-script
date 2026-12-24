@@ -1,0 +1,30 @@
+# 直接使用 GitHub Container Registry 预构建镜像，无需本地构建、无需 Fork。
+# 使用前：export JWT_SECRET=$(openssl rand -hex 32)   （Windows PowerShell 见 README）
+services:
+  api:
+    image: ghcr.io/zhangnb6/xyzw-auto-script-api:${XYZW_VERSION:-2.1.0}
+    restart: unless-stopped
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?请先设置 JWT_SECRET（至少 32 位随机字符串）}
+      ALLOW_REGISTER: ${ALLOW_REGISTER:-}
+      ALLOW_PRIVATE_SOURCE_URL: ${ALLOW_PRIVATE_SOURCE_URL:-false}
+      ALLOW_INSECURE_WS: ${ALLOW_INSECURE_WS:-false}
+      TRUST_PROXY: "1"
+    volumes:
+      - xyzw-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  web:
+    image: ghcr.io/zhangnb6/xyzw-auto-script-web:${XYZW_VERSION:-2.1.0}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      # 默认仅监听本机回环；公网部署请放在带 HTTPS 的反向代理之后
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
+volumes:
+  xyzw-data:

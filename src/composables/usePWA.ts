@@ -18,6 +18,9 @@ let registration: ServiceWorkerRegistration | null = null
 let updateCheckInterval: number | null = null
 
 export function usePWA() {
+  // 非组件环境（或挂载前）也同步当前网络状态
+  status.value.isOffline = !navigator.onLine
+
   // 注册 Service Worker
   const register = async () => {
     if (!('serviceWorker' in navigator)) {
@@ -288,6 +291,9 @@ export function usePWA() {
     status,
     installPrompt,
     register,
+    checkInstalled,
+    startUpdateCheck,
+    stopUpdateCheck,
     updateApp,
     checkUpdate,
     requestNotificationPermission,
