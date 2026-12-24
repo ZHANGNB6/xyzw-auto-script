@@ -10,7 +10,12 @@ const SECRET_FILE = path.join(DATA_DIR, '.jwt_secret');
 const LEGACY_SECRET_FILE = path.resolve(__dirname, '..', 'data', '.jwt_secret');
 
 function resolveJwtSecret() {
-  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.JWT_SECRET) {
+    if (process.env.JWT_SECRET.length < 16) {
+      console.warn('[auth] JWT_SECRET 长度不足 16 位，存在被暴力猜测风险，建议使用至少 32 位随机密钥');
+    }
+    return process.env.JWT_SECRET;
+  }
   try {
     if (fs.existsSync(SECRET_FILE)) {
       const saved = fs.readFileSync(SECRET_FILE, 'utf8').trim();
@@ -26,7 +31,8 @@ function resolveJwtSecret() {
     fs.mkdirSync(path.dirname(SECRET_FILE), { recursive: true });
     fs.writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
     return generated;
-  } catch {
+  } catch (err) {
+    console.error('[auth] 无法读写 .jwt_secret，已回退到临时随机密钥（重启后所有会话将失效）:', err.message);
     return 'xyzw_' + crypto.randomBytes(32).toString('hex');
   }
 }
@@ -40,6 +46,7 @@ function base64url(str) {
 
 function sign(payload) {
   const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  // exp 沿用毫秒时间戳以兼容已签发会话（非 RFC 7519 秒级）
   const body = base64url(JSON.stringify({ ...payload, exp: Date.now() + TOKEN_EXPIRE }));
   const sig = crypto.createHmac('sha256', JWT_SECRET).update(header + '.' + body).digest('base64url');
   return header + '.' + body + '.' + sig;
@@ -69,16 +76,23 @@ export function createToken(userId, username) {
   return sign({ userId, username });
 }
 
-export function authMiddleware(req, res, next) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    return res.status(401).json({ error: '未登录' });
-  }
-  const payload = verifyToken(authHeader.slice(7));
-  if (!payload) {
-    return res.status(401).json({ error: '登录已过期' });
-  }
-  req.userId = payload.userId;
-  req.username = payload.username;
-  next();
+export function createAuthMiddleware(db = null) {
+  return (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader?.startsWith('Bearer ')) {
+      return res.status(401).json({ error: '未登录' });
+    }
+    const payload = verifyToken(authHeader.slice(7));
+    if (!payload) {
+      return res.status(401).json({ error: '登录已过期' });
+    }
+    if (db && typeof db.getUserById === 'function' && !db.getUserById(payload.userId)) {
+      return res.status(401).json({ error: '登录已过期' });
+    }
+    req.userId = payload.userId;
+    req.username = payload.username;
+    next();
+  };
 }
+
+export const authMiddleware = createAuthMiddleware(null);

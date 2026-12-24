@@ -66,7 +66,12 @@
               <n-icon class="suggestion-icon" :size="16">
                 <TimeOutline />
               </n-icon>
-              <span class="suggestion-text" v-html="highlightText(item)"></span>
+              <span class="suggestion-text">
+                <template v-for="(part, partIndex) in highlightParts(item)" :key="partIndex">
+                  <mark v-if="part.match">{{ part.text }}</mark>
+                  <template v-else>{{ part.text }}</template>
+                </template>
+              </span>
               <n-button
                 quaternary
                 circle
@@ -99,7 +104,12 @@
               <n-icon class="suggestion-icon" :size="16">
                 <SearchOutline />
               </n-icon>
-              <span class="suggestion-text" v-html="highlightText(item)"></span>
+              <span class="suggestion-text">
+                <template v-for="(part, partIndex) in highlightParts(item)" :key="partIndex">
+                  <mark v-if="part.match">{{ part.text }}</mark>
+                  <template v-else>{{ part.text }}</template>
+                </template>
+              </span>
             </div>
           </div>
         </div>
@@ -232,12 +242,27 @@ const clearRecentSearches = () => {
   saveRecentSearches()
 }
 
-// 高亮匹配文本
-const highlightText = (text) => {
-  if (!searchValue.value) return text
-  const query = searchValue.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const regex = new RegExp(`(${query})`, 'gi')
-  return text.replace(regex, '<mark>$1</mark>')
+// 高亮匹配文本（分段纯文本渲染，避免 v-html XSS）
+const highlightParts = (text) => {
+  const source = String(text ?? '')
+  const needle = searchValue.value
+  if (!needle) return [{ text: source, match: false }]
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const regex = new RegExp(`(${escaped})`, 'gi')
+  const parts = []
+  let lastIndex = 0
+  let m
+  while ((m = regex.exec(source)) !== null) {
+    if (m.index > lastIndex) {
+      parts.push({ text: source.slice(lastIndex, m.index), match: false })
+    }
+    parts.push({ text: m[0], match: true })
+    lastIndex = m.index + m[0].length
+  }
+  if (lastIndex < source.length) {
+    parts.push({ text: source.slice(lastIndex), match: false })
+  }
+  return parts.length ? parts : [{ text: source, match: false }]
 }
 
 // 处理输入

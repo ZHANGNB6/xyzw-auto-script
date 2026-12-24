@@ -68,6 +68,7 @@ export class PushLevelService {
       const toResume = [];
       for (const [tokenId, s] of Object.entries(saved)) {
         if (!s || typeof s !== "object") continue;
+        if (this.db.getToken && (!s.userId || !this.db.getToken(tokenId, s.userId))) continue;
         if (s.running) {
           this.runners.set(tokenId, {
             tokenId,

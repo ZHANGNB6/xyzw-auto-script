@@ -3,10 +3,13 @@ import { gameLogger } from '../logger.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** 时间窗：周六 20:00-20:30（北京时间，服务器已是CST） */
+const CN_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** 时间窗：周六 20:00-20:30（固定按北京时间 UTC+8 判定，不依赖宿主机/容器 TZ） */
 export function inSaltWindow(now = new Date()) {
-  const isSat = now.getDay() === 6;
-  const mins = now.getHours() * 60 + now.getMinutes();
+  const cn = new Date(now.getTime() + CN_OFFSET_MS);
+  const isSat = cn.getUTCDay() === 6;
+  const mins = cn.getUTCHours() * 60 + cn.getUTCMinutes();
   return isSat && mins >= 20 * 60 && mins <= 20 * 60 + 30;
 }
 
@@ -23,8 +26,10 @@ export class SaltFieldService {
     this.runners = new Map(); // tokenId -> SaltFieldRunner
   }
 
-  _log(type, message) {
-    try { this.push.log('saltfield', type || 'info', message); } catch {}
+  _log(type, message, userId = null) {
+    if (userId) {
+      try { this.push.log('saltfield', type || 'info', message, undefined, userId); } catch {}
+    }
     gameLogger.info(`[盐场] ${message}`);
   }
 
@@ -74,7 +79,7 @@ export class SaltFieldService {
 
     let status = this.gm.getConnectionStatus(tokenId);
     if (status !== 'connected') {
-      this._log('info', `${tokenName || tokenId} 未连接，正在连接...`);
+      this._log('info', `${tokenName || tokenId} 未连接，正在连接...`, userId);
       try {
         await this.gm.connectWithRetry(tokenId, userId || '', 3);
         await sleep(2000);
@@ -90,11 +95,11 @@ export class SaltFieldService {
       tokenId,
       tokenName,
       userId,
-      addLog: (entry) => { try { this.push.log('saltfield', entry.type || 'info', entry.message); } catch {} },
+      addLog: (entry) => { try { this.push.log('saltfield', entry.type || 'info', entry.message, undefined, userId); } catch {} },
       isInWindow: () => inSaltWindow(),
     });
     this.runners.set(tokenId, runner);
-    runner.start().catch((e) => this._log('error', `${tokenName || tokenId} 异常: ${e.message}`));
+    runner.start().catch((e) => this._log('error', `${tokenName || tokenId} 异常: ${e.message}`, userId));
     return { ok: true, msg: '已启动盐场创地' };
   }
 
@@ -128,9 +133,9 @@ export class SaltFieldService {
             await sleep(1500);
           }
           await this.gm.sendMessageWithPromise(tokenId, 'legion_signup', {}, 8000);
-          this._log('success', `${name} 报名成功`);
+          this._log('success', `${name} 报名成功`, u.id);
         } catch (e) {
-          this._log('warning', `${name} 报名失败: ${e.message}`);
+          this._log('warning', `${name} 报名失败: ${e.message}`, u.id);
         }
         await sleep(1500);
       }

@@ -49,7 +49,7 @@ export async function executeTaskAndPersist(task, userId, db, gameManager, execu
   // A retry is independent: retain the original plan's last result and original failure details.
   if (!run.parentRunId) db.updateScheduledTask(task.id, { lastRun: run.finishedAt, lastResult }, userId);
   gameLogger.info(`[云端任务] 结束: ${task.name}, 状态: ${lastResult.status}`);
-  try { gameManager.push?.taskComplete?.(null, task.name, { taskId: task.id, status: lastResult.status, runId: run.id, persisted: true }); }
+  try { gameManager.push?.taskComplete?.(null, task.name, { taskId: task.id, status: lastResult.status, runId: run.id, persisted: true }, userId); }
   catch (error) { gameLogger.warn(`结果已保存，完成通知发送失败: ${error.message}`); }
   return lastResult;
 }

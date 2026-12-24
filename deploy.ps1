@@ -343,7 +343,14 @@ if ($serviceExists -and -not $Install) {
     Write-Host "服务已重启" -ForegroundColor Green
 } else {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
-    $jwtSecret = -join ((1..48) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+    $secretBytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($secretBytes)
+    } finally {
+        $rng.Dispose()
+    }
+    $jwtSecret = [BitConverter]::ToString($secretBytes).Replace('-', '').ToLowerInvariant()
     if ($serviceExists) {
         # 服务已在依赖切换前停止。
         nssm remove $ServiceName confirm | Out-Null

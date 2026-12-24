@@ -40,6 +40,7 @@ app.use(router);
 app.use(naive);
 
 // Restore appearance before mounting, including direct route entry.
+localStorage.removeItem("registeredUsers");
 initTheme();
 initAccent();
 document.documentElement.classList.toggle("reduce-motion", localStorage.getItem("theme-animations") === "false");

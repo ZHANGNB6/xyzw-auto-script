@@ -86,3 +86,38 @@ test("Apex schedule rules and voting behave identically across process TZ values
     );
   }
 });
+
+test("server saltField inSaltWindow and connectionManager time helpers use fixed UTC+8 across host TZ", () => {
+  const saltUrl = new URL("../server/lib/legionWar/saltFieldService.js", import.meta.url).href;
+  const connUrl = new URL("../server/lib/batch/connectionManager.js", import.meta.url).href;
+  const script = `
+    const { inSaltWindow } = await import(${JSON.stringify(saltUrl)});
+    const { getActivityStatus, getTodayStartSec, calculateMonthProgress } = await import(${JSON.stringify(connUrl)});
+    // 北京时间 2026-12-26（周六）20:10 = UTC 12:10
+    const sat2010 = new Date("2026-12-26T12:10:00Z");
+    const sat1959 = new Date("2026-12-26T11:59:00Z");
+    const sun0030 = new Date("2026-12-26T16:30:00Z");
+    console.log(JSON.stringify({
+      sat2010: inSaltWindow(sat2010),
+      sat1959: inSaltWindow(sat1959),
+      activity: getActivityStatus(sat2010),
+      todayStart: getTodayStartSec(sun0030),
+      monthProgress: calculateMonthProgress(sun0030),
+    }));
+  `;
+  const results = ["UTC", "America/New_York", "Asia/Shanghai", "Asia/Kolkata"].map((tz) => {
+    const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+      env: { ...process.env, TZ: tz },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    return JSON.parse(out.trim());
+  });
+  for (const r of results) {
+    assert.equal(r.sat2010, true);
+    assert.equal(r.sat1959, false);
+    assert.equal(r.activity.isarenaActivityOpen, true);
+    assert.equal(r.todayStart, Date.parse("2026-12-26T16:00:00Z") / 1000);
+    assert.deepEqual(r, results[0]);
+  }
+});

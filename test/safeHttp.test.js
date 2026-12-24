@@ -12,7 +12,10 @@ test('IP range filter blocks loopback, RFC1918, link-local metadata, CGNAT and I
   const blocked = [
     '0.0.0.0', '10.1.2.3', '127.0.0.1', '169.254.169.254', '172.16.0.1', '172.31.255.255',
     '192.168.1.1', '100.64.0.1', '198.18.0.1', '224.0.0.1', '255.255.255.255',
-    '::1', '::', 'fe80::1', 'fc00::1', 'fd12::1', 'ff02::1', '::ffff:127.0.0.1', '[::ffff:192.168.1.1]', '64:ff9b::7f00:1',
+    '::1', '::', 'fe80::1', 'fec0::1', 'fc00::1', 'fd12::1', 'ff02::1',
+    '::ffff:127.0.0.1', '[::ffff:192.168.1.1]', '::127.0.0.1', '::169.254.169.254',
+    '::ffff:0:127.0.0.1', '2002:7f00:1::', '2002:a9fe:a9fe::',
+    '64:ff9b::7f00:1', '64:ff9b:1::127.0.0.1', '2001:2::1', '2001:10::1', '2001:20::1',
   ];
   for (const ip of blocked) assert.equal(isPrivateOrReservedIp(ip), true, `${ip} should be private/reserved`);
   const allowed = ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111'];
@@ -102,4 +105,33 @@ test('fetchJsonSafe pins verified DNS, revalidates redirects, limits size and re
   // 域名解析到内网（含公私混合 IP 的 DNS rebinding 场景）在发起连接前直接拒绝
   await assert.rejects(fetchJsonSafe(`http://evil.test:${port}/ok`, { lookupImpl, allowPrivate: false }), /内网|保留/);
   await assert.rejects(fetchJsonSafe(`http://mixed.test:${port}/ok`, { lookupImpl, allowPrivate: false }), /内网|保留/);
+
+  // allowPrivate 回调始终收到 URL 实例，而非混用 string 与 URL
+  const callbackTypes = [];
+  await fetchJsonSafe(`http://public.test:${port}/ok`, {
+    lookupImpl,
+    allowPrivate: (arg) => {
+      callbackTypes.push(arg instanceof URL);
+      return arg instanceof URL && arg.hostname === 'public.test';
+    },
+  });
+  assert.deepEqual(callbackTypes, [true]);
+});
+
+test('fetchJsonSafe enforces total wall-clock timeout against trickling responses', async (t) => {
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.write('{');
+    const iv = setInterval(() => {
+      if (!res.writableEnded) res.write(' ');
+    }, 30);
+    res.on('close', () => clearInterval(iv));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections?.(); await new Promise(resolve => server.close(resolve)); });
+  const port = server.address().port;
+  await assert.rejects(
+    fetchJsonSafe(`http://127.0.0.1:${port}/slow`, { allowPrivate: true, timeoutMs: 120 }),
+    /超时/,
+  );
 });

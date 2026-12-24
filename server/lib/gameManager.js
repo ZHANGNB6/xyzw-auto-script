@@ -15,11 +15,9 @@ const XOR_C = 1513922175;
 // 用法：PROTO_CAPTURE=activity_startactegame,activity_actegamestageclaim pm2 restart xyzw-server --update-env
 // 匹配到的命令会把 请求参数 + 完整响应 追加写入 server/data/proto-capture.log（JSON行）。
 // 不设置环境变量时完全不生效，零开销、不影响线上。
-// 默认抓换皮抽奖相关命令（想抓别的就改这个列表；不想抓了把列表清空成 [] 即可）
-const DEFAULT_CAPTURE_CMDS = ['activity_startactegame', 'activity_actegamestageclaim', 'activity_commonbuygoods', 'towers_getinfo', 'towers_start', 'towers_fight'];
 const PROTO_CAPTURE_CMDS = (process.env.PROTO_CAPTURE
   ? process.env.PROTO_CAPTURE.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
-  : DEFAULT_CAPTURE_CMDS.map(s => s.toLowerCase()));
+  : []);
 const PROTO_CAPTURE_FILE = process.env.PROTO_CAPTURE_FILE || './data/proto-capture.log';
 function protoCapture(tokenId, cmd, params, response, error) {
   if (PROTO_CAPTURE_CMDS.length === 0) return;
@@ -54,11 +52,13 @@ export class GameManager {
     this.db = db;
     this.push = pushService;
     this.connections = new Map();
+    this.connecting = new Map();
     this.gameData = new Map();
     this.g_utils = null;
     this.ready = false;
     this.onDisconnectHook = null;
     this.onOtherLoginHook = null; // 断线钩子(强制在线服务注册)：(tokenId, evt) => void
+    this.onTokenRemovedHook = null;
   }
 
   async init() {
@@ -91,10 +91,27 @@ export class GameManager {
     if (this.connections.has(tokenId)) {
       const existing = this.connections.get(tokenId);
       if (existing.status === 'connected' || existing.status === 'connecting') {
-        return;
+        return existing;
       }
       this.disconnect(tokenId);
     }
+
+    if (this.connecting.has(tokenId)) {
+      return this.connecting.get(tokenId);
+    }
+
+    const connectPromise = this._connectInternal(tokenId, userId, token);
+    this.connecting.set(tokenId, connectPromise);
+    try {
+      return await connectPromise;
+    } finally {
+      if (this.connecting.get(tokenId) === connectPromise) {
+        this.connecting.delete(tokenId);
+      }
+    }
+  }
+
+  async _connectInternal(tokenId, userId, token) {
 
     const parseResult = this._parseBase64Token(token.token);
     let actualToken = parseResult.success ? parseResult.data.actualToken : token.token;

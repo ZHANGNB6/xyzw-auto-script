@@ -70,7 +70,16 @@ export function tokenRoutes(db, gameManager) {
       const collision = requestedId && (db.getTokenById ? db.getTokenById(requestedId) : db.getToken(requestedId, req.userId));
       const id = requestedId && !collision ? requestedId : `token_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
       const safeRecord = { ...t, id, name: t.name.trim(), createdAt: t.createdAt || new Date().toISOString(), lastUsed: new Date().toISOString() };
-      db.addToken(safeRecord, req.userId);
+      try {
+        db.addToken(safeRecord, req.userId);
+      } catch (e) {
+        if (String(e?.code || '').includes('SQLITE_CONSTRAINT')) {
+          safeRecord.id = `token_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+          db.addToken(safeRecord, req.userId);
+        } else {
+          throw e;
+        }
+      }
       count++;
     }
     res.json({ imported: count });
@@ -141,6 +150,8 @@ export function tokenRoutes(db, gameManager) {
   r.delete('/:id', (req, res) => {
     if (!db.getToken(req.params.id, req.userId)) return res.status(404).json({ error: 'not found' });
     gameManager.disconnect(req.params.id);
+    try { gameManager.onTokenRemovedHook?.(req.params.id, req.userId); } catch {}
+    gameManager.gameData?.delete(req.params.id);
     db.removeToken(req.params.id, req.userId);
     res.json({ ok: true });
   });
@@ -194,6 +205,9 @@ export function tokenRoutes(db, gameManager) {
     req.on('end', () => {
       if (done) return;
       done = true;
+      if (!db.getToken(req.params.id, req.userId)) {
+        return res.status(404).json({ error: 'not found' });
+      }
       const buf = Buffer.concat(chunks);
       db.storeBinData(req.params.id, buf, req.userId);
       res.json({ ok: true, size: buf.length });

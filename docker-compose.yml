@@ -10,7 +10,8 @@ services:
       ALLOW_REGISTER: ${ALLOW_REGISTER:-}
       ALLOW_PRIVATE_SOURCE_URL: ${ALLOW_PRIVATE_SOURCE_URL:-false}
       ALLOW_INSECURE_WS: ${ALLOW_INSECURE_WS:-false}
-      TRUST_PROXY: "1"
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      TZ: ${TZ:-Asia/Shanghai}
     volumes:
       - xyzw-data:/app/data
     healthcheck:

@@ -16,7 +16,7 @@ export function createServerDeps(gameManager, db, userId, options = {}) {
   const addLog = (log) => {
     logs.push(log);
     if (pushService) {
-      try { pushService.log('system', log.type || 'info', log.message); } catch {}
+      try { pushService.log('system', log.type || 'info', log.message, undefined, userId); } catch {}
     }
   };
 

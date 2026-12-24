@@ -152,7 +152,7 @@ export function calibrateServerTime(localNowMs, dayStr) {
   const dd = Number(day.slice(4, 6));
 
   const serverToday = Date.UTC(2000 + yy, mm - 1, dd, 0, 0, 0, 0) - CN_OFFSET_MS;
-  // ② 客户端同款有限性闸门
+  // ② 客户端同款有限性闸门（仅校验有限值，不额外拦截月/日历法溢出，保持与客户端 1:1 一致）
   if (!Number.isFinite(serverToday)) {
     return localNowMs;
   }

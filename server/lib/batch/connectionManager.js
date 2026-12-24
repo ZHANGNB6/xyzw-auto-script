@@ -171,21 +171,23 @@ export function createConnectionManager({ tokenStore, batchSettings, addLog }) {
   };
 }
 
+const CN_OFFSET_MS = 8 * 60 * 60 * 1000;
+
 /**
- * 活动状态辅助函数
+ * 活动状态辅助函数（固定按北京时间 UTC+8 判定，不依赖宿主机/容器 TZ）
  * @returns {object} - 活动状态
  */
-export const getActivityStatus = () => {
-  const now = new Date();
-  const day = now.getDay();
-  const hour = now.getHours();
+export const getActivityStatus = (now = new Date()) => {
+  const cn = new Date(now.getTime() + CN_OFFSET_MS);
+  const day = cn.getUTCDay();
+  const hour = cn.getUTCHours();
 
-  // 计算当前活动周
-  const start = new Date("2025-12-12T12:00:00"); // 起始时间：黑市周开始
+  // 计算当前活动周（显式按 UTC+8 解析起始时间）
+  const start = new Date("2025-12-12T12:00:00+08:00"); // 起始时间：黑市周开始
   const weekDuration = 7 * 24 * 60 * 60 * 1000; // 一周毫秒数
   const cycleDuration = 3 * weekDuration; // 三周期毫秒数
 
-  const elapsed = now - start;
+  const elapsed = now.getTime() - start.getTime();
   let currentActivityWeek = null;
   
   if (elapsed >= 0) {
@@ -214,13 +216,13 @@ export const getActivityStatus = () => {
 };
 
 /**
- * 日期辅助函数
+ * 日期辅助函数（北京时间当日 0 点时间戳，秒）
  * @returns {number} - 今日开始时间戳（秒）
  */
-export const getTodayStartSec = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return Math.floor(d.getTime() / 1000);
+export const getTodayStartSec = (now = new Date()) => {
+  const cn = new Date(now.getTime() + CN_OFFSET_MS);
+  const zeroMs = Date.UTC(cn.getUTCFullYear(), cn.getUTCMonth(), cn.getUTCDate(), 0, 0, 0, 0) - CN_OFFSET_MS;
+  return Math.floor(zeroMs / 1000);
 };
 
 /**
@@ -234,17 +236,15 @@ export const isTodayAvailable = (lastTimeSec) => {
 };
 
 /**
- * 计算月度任务进度
+ * 计算月度任务进度（按北京时间日期计算）
  * @returns {number} - 进度百分比（0-1）
  */
-export const calculateMonthProgress = () => {
-  const now = new Date();
+export const calculateMonthProgress = (now = new Date()) => {
+  const cn = new Date(now.getTime() + CN_OFFSET_MS);
   const daysInMonth = new Date(
-    now.getFullYear(),
-    now.getMonth() + 1,
-    0
-  ).getDate();
-  const dayOfMonth = now.getDate();
+    Date.UTC(cn.getUTCFullYear(), cn.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+  const dayOfMonth = cn.getUTCDate();
   return Math.min(1, Math.max(0, dayOfMonth / daysInMonth));
 };
 

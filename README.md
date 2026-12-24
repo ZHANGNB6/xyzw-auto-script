@@ -4,7 +4,7 @@
 
 ![XYZW Logo](public/xiaoyugan.png)
 
-[![Version](https://img.shields.io/badge/version-2.1.0-blue.svg)](https://github.com/ZHANGNB6/xyzw-auto-script/releases)
+[![Version](https://img.shields.io/badge/version-2.1.1-blue.svg)](https://github.com/ZHANGNB6/xyzw-auto-script/releases)
 [![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?style=flat&logo=vue.js&logoColor=white)](https://vuejs.org/)
 [![Vite](https://img.shields.io/badge/Vite-5.4-646CFF?style=flat&logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B%20(24%20推荐)-339933?style=flat&logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -14,7 +14,7 @@
 
 </div>
 
-> **当前版本：v2.1.0** · [更新日志](CHANGELOG.md) · [部署指南](DEPLOY.md) · [使用指南](USAGE.md)
+> **当前版本：v2.1.1** · [更新日志](CHANGELOG.md) · [部署指南](DEPLOY.md) · [使用指南](USAGE.md)
 >
 > 本项目基于 [w1249178256/xyzw_web_helper](https://github.com/w1249178256/xyzw_web_helper)（CC BY-NC-SA 4.0）修改与增强。当前代码包含带账号认证的 Node.js 云端后端（`server/`），与上游早期纯前端版本在数据存储和认证方式上已有明显区别。
 
@@ -41,21 +41,21 @@
 
 镜像由 GitHub Actions 在测试通过后自动构建并发布到 GitHub Container Registry：
 
-- `ghcr.io/zhangnb6/xyzw-auto-script-api:2.1.0`
-- `ghcr.io/zhangnb6/xyzw-auto-script-web:2.1.0`
+- `ghcr.io/zhangnb6/xyzw-auto-script-api:2.1.1`
+- `ghcr.io/zhangnb6/xyzw-auto-script-web:2.1.1`
 
 无需安装 Node.js、无需本地编译。准备一台已安装 **Docker + Docker Compose v2** 的机器：
 
 ```bash
-# 1. 下载编排文件与环境变量示例
-curl -LO https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.0/docker-compose.ghcr.yml
-curl -L -o .env https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.0/.env.example
+# 1. 下载编排文件与环境变量示例（注意 Docker 用 .env.docker.example）
+curl -LO https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.1/docker-compose.ghcr.yml
+curl -L -o .env https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.1/.env.docker.example
 
 # 2. 编辑 .env，至少填入 JWT_SECRET（也可直接导出环境变量）
 #    Linux/macOS: openssl rand -hex 32
-#    Windows PowerShell: -join ((48..57 + 65..90 + 97..122) | Get-Random -Count 48 | ForEach-Object {[char]$_})
+#    Windows PowerShell: $b=New-Object byte[] 32; $r=[Security.Cryptography.RandomNumberGenerator]::Create(); $r.GetBytes($b); $r.Dispose(); [BitConverter]::ToString($b).Replace('-','').ToLowerInvariant()
 
-# 3. 拉取并启动（默认仅监听 127.0.0.1:8080）
+# 3. 拉取并启动（默认仅监听 127.0.0.1:8080；当前预构建镜像仅含 linux/amd64）
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
@@ -73,7 +73,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 ```bash
 git clone https://github.com/ZHANGNB6/xyzw-auto-script.git
 cd xyzw-auto-script
-cp .env.example .env
+cp .env.docker.example .env
 # 编辑 .env 填入 JWT_SECRET
 docker compose up -d --build
 ```
@@ -162,7 +162,7 @@ npm --prefix server test --if-present  # 后端无独立 test 脚本时跳过
 
 - **密码与认证**：密码使用 PBKDF2-SHA512（210,000 次迭代，随机盐）哈希存储，列名为 `users.password_hash`；旧版 10,000 次哈希在用户登录成功后自动升级。JWT 采用 HMAC-SHA256、常量时间比较签名与过期校验，默认有效期 30 天。
 - **JWT 密钥**：优先使用环境变量 `JWT_SECRET`；未设置时生成随机密钥并持久化到数据库同目录的 `.jwt_secret`（Docker 卷内为 `/app/data/.jwt_secret`）。修改 `JWT_SECRET` 会使所有已签发 JWT 失效（用户重新登录即可，不删除数据）。
-- **注册策略（`ALLOW_REGISTER`）**：`true`/`1` 始终开放；`false`/`0` 完全关闭（包括 0 用户时）；未设置时仅当用户数为 0 开放首用户注册。注册流程已串行化，避免并发抢注多个“首用户”。登录默认 30 次/15 分钟（仅失败计数），注册默认 10 次/小时，触发后返回 `429` 与 `Retry-After`。
+- **注册策略（`ALLOW_REGISTER`）**：`true`/`1` 始终开放；`false`/`0` 完全关闭（包括 0 用户时）；未设置时仅当用户数为 0 开放首用户注册。注册流程通过内存队列串行化，避免单实例并发抢注多个“首用户”（多实例部署需额外加外部互斥锁）。登录默认 30 次/15 分钟（仅失败计数），注册默认 10 次/小时，触发后返回 `429` 与 `Retry-After`；内存限流重启清零、多实例各自计数。
 - **用户隔离**：服务端不信任前端传入的 `userId`，统一从 JWT 获取 `userId`；批量操作只要混入一个非本人 `tokenId` 即整批拒绝。定时任务创建、编辑、重试及历史快照执行时都会二次过滤账号归属。
 - **SSRF 防护**：自定义 Token 刷新地址 `sourceUrl` 仅允许 HTTP(S) 公网地址，自定义连接地址 `wsUrl` 默认仅允许 `wss://` 公网地址；拒绝内嵌凭据、本机/内网/链路本地/保留地址（含 `169.254.169.254` 云元数据地址），固定已验证 IP 防止 DNS rebinding，重定向逐跳重新校验（最多 3 跳、10 秒超时、256 KB 响应上限）。仅在可信单用户环境中才考虑设置 `ALLOW_PRIVATE_SOURCE_URL=true` 或 `ALLOW_INSECURE_WS=true`。
 - **安全提醒**：登录后除 `/login` 外的页面均要求有效 JWT，并会从云端拉取账号/BIN。不要把真实游戏 Token 截图、`.env`、`.jwt_secret` 或 `xyzw.db` 提交到公开仓库。使用自动化脚本可能触及游戏服务条款，请自行评估账号风险。
@@ -191,7 +191,7 @@ npm --prefix server test --if-present  # 后端无独立 test 脚本时跳过
 - `CI` 工作流（`.github/workflows/ci.yml`）在 `main` 推送、`v*` 标签推送和 Pull Request 上运行后端测试、前端 Vitest、生产构建以及 `deploy.ps1` PowerShell 语法解析检查。
 - `Publish Docker images` 工作流必须先通过同样的测试与构建门禁，才会推送 GHCR：
   - `main` 分支：更新 `latest` 与 `sha-<commit>` 标签。
-  - `v*` 标签（如 `v2.1.0`）：额外发布 `v2.1.0`、`2.1.0`、`2.1` 版本标签。
+  - `v*` 标签（如 `v2.1.1`）：额外发布 `v2.1.1`、`2.1.1`、`2.1` 版本标签。
 - 目前历史代码存量较多 ESLint 风格告警，因此 `lint` 暂未纳入强制 CI 门禁；欢迎增量改善，测试和构建失败会直接阻止镜像发布。
 
 ## 🤝 贡献指南

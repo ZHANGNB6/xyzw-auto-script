@@ -10,8 +10,8 @@ export function pushLevelRoutes(pushLevelService, db) {
   // 开始推关
   // body: { tokenId, maxFail }
   r.post('/start', async (req, res) => {
-    const { tokenId, maxFail } = req.body;
-    if (!tokenId) return res.status(400).json({ error: 'tokenId required' });
+    const { tokenId, maxFail } = req.body && typeof req.body === 'object' ? req.body : {};
+    if (typeof tokenId !== 'string' || !tokenId || tokenId.length > 128) return res.status(400).json({ error: 'tokenId required' });
     if (!db.getToken(tokenId, req.userId)) return res.status(404).json({ error: '账号不存在' });
     try {
       const result = await pushLevelService.start(tokenId, req.userId, { maxFail });
@@ -23,8 +23,8 @@ export function pushLevelRoutes(pushLevelService, db) {
 
   // 停止推关
   r.post('/stop', (req, res) => {
-    const { tokenId } = req.body;
-    if (!tokenId) return res.status(400).json({ error: 'tokenId required' });
+    const { tokenId } = req.body && typeof req.body === 'object' ? req.body : {};
+    if (typeof tokenId !== 'string' || !tokenId || tokenId.length > 128) return res.status(400).json({ error: 'tokenId required' });
     if (!db.getToken(tokenId, req.userId)) return res.status(404).json({ error: '账号不存在' });
     res.json(pushLevelService.stop(tokenId));
   });

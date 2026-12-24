@@ -8,8 +8,9 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import express from '../server/node_modules/express/index.js';
 import { authRoutes } from '../server/routes/auth.js';
-import { authMiddleware, createToken, verifyToken } from '../server/lib/auth.js';
+import { authMiddleware, createAuthMiddleware, createToken, verifyToken } from '../server/lib/auth.js';
 import { hashPassword, needsPasswordRehash, verifyPasswordHash } from '../server/lib/passwords.js';
+import { createRateLimiter, parseTrustProxy } from '../server/lib/rateLimit.js';
 
 const require = createRequire(import.meta.url);
 const Database = require('../server/node_modules/better-sqlite3');
@@ -68,6 +69,53 @@ test('password helpers use PBKDF2 210k with async verification and verify legacy
   const legacy = crypto.pbkdf2Sync('legacy-pass-1', 'legacy-salt', 10000, 64, 'sha512').toString('hex');
   assert.equal(needsPasswordRehash(legacy), true);
   assert.equal(await verifyPasswordHash(legacy, 'legacy-pass-1', 'legacy-salt'), true);
+  // 严格拒绝非十进制或带空白的迭代次数
+  assert.equal(needsPasswordRehash(`pbkdf2-sha512$0x33450$${'a'.repeat(128)}`), true);
+  assert.equal(needsPasswordRehash(`pbkdf2-sha512$ 210000 $${'a'.repeat(128)}`), true);
+  assert.equal(await verifyPasswordHash(`pbkdf2-sha512$0x33450$${'a'.repeat(128)}`, 'x', 's'), false);
+});
+
+test('parseTrustProxy safely handles false/0/true/hops and CIDR, and createAuthMiddleware rejects deleted users', async (t) => {
+  assert.equal(parseTrustProxy(undefined), false);
+  assert.equal(parseTrustProxy(''), false);
+  assert.equal(parseTrustProxy('false'), false);
+  assert.equal(parseTrustProxy('FALSE'), false);
+  assert.equal(parseTrustProxy('0'), false);
+  assert.equal(parseTrustProxy('true'), 1);
+  assert.equal(parseTrustProxy('1'), 1);
+  assert.equal(parseTrustProxy('2'), 2);
+  assert.equal(parseTrustProxy('127.0.0.1,10.0.0.0/8'), '127.0.0.1,10.0.0.0/8');
+
+  // 验证 Express 4 可正常编译每一种返回值而不抛错
+  for (const raw of [undefined, 'false', '0', 'true', '1', '2', '127.0.0.1']) {
+    const a = express();
+    a.set('trust proxy', parseTrustProxy(raw));
+  }
+
+  // 限流器达到 maxKeys 上限后按 FIFO 淘汰，不崩溃且能持续服务
+  const limiter = createRateLimiter({ max: 2, maxKeys: 5, windowMs: 60_000 });
+  for (let i = 0; i < 12; i++) {
+    let status = 200;
+    const req = { ip: `198.51.100.${i}`, socket: {} };
+    const res = { setHeader() {}, status(code) { status = code; return this; }, json() { return this; }, once() {} };
+    let nextCalled = false;
+    limiter(req, res, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+    assert.equal(status, 200);
+  }
+
+  // createAuthMiddleware 拒绝已被删除用户的未过期 JWT
+  const existingUsers = new Set(['u_alive']);
+  const mw = createAuthMiddleware({ getUserById: (id) => (existingUsers.has(id) ? { id } : null) });
+  const app = express();
+  app.get('/me', mw, (req, res) => res.json({ userId: req.userId }));
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  t.after(async () => { server.closeAllConnections?.(); await new Promise(resolve => server.close(resolve)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const aliveRes = await fetch(`${base}/me`, { headers: { Authorization: `Bearer ${createToken('u_alive', 'a')}` } });
+  const goneRes = await fetch(`${base}/me`, { headers: { Authorization: `Bearer ${createToken('u_deleted', 'd')}` } });
+  assert.equal(aliveRes.status, 200);
+  assert.equal(goneRes.status, 401);
 });
 
 test('JWT verification rejects tampered signatures and malformed payloads without throwing', () => {

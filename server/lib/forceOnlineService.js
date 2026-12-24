@@ -22,8 +22,10 @@ export class ForceOnlineService {
     this.patrolTimer = null;
   }
 
-  _log(type, message) {
-    try { this.push.log('forceonline', type || 'info', message); } catch {}
+  _log(type, message, userId = null) {
+    if (userId) {
+      try { this.push.log('forceonline', type || 'info', message, undefined, userId); } catch {}
+    }
     gameLogger.info(`[强制在线] ${message}`);
   }
 
@@ -71,12 +73,12 @@ export class ForceOnlineService {
     if (enabled) {
       this.failCount.set(tokenId, 0);
       this.userOf.set(tokenId, userId || '');
-      this._log('info', `${tokenName || tokenId} 已开启强制在线`);
+      this._log('info', `${tokenName || tokenId} 已开启强制在线`, userId);
       this.ensureOnline(tokenId).catch(() => {});
     } else {
       this.failCount.delete(tokenId);
       this.reconnecting.delete(tokenId);
-      this._log('info', `${tokenName || tokenId} 已关闭强制在线`);
+      this._log('info', `${tokenName || tokenId} 已关闭强制在线`, userId);
     }
     return { ok: true, enabled };
   }
@@ -92,12 +94,29 @@ export class ForceOnlineService {
     return out;
   }
 
+  cleanupToken(tokenId, userId) {
+    const uid = userId || this.userOf.get(tokenId) || '';
+    if (uid) {
+      const list = new Set(this.getEnabledTokens(uid));
+      if (list.delete(tokenId)) this.setEnabledTokens(uid, [...list]);
+    }
+    this.failCount.delete(tokenId);
+    this.reconnecting.delete(tokenId);
+    if (!userId || this.userOf.get(tokenId) === userId) this.userOf.delete(tokenId);
+  }
+
   /** 启动兜底巡检：定时扫描所有开启的号，掉线的补回 */
   startPatrol() {
     if (this.patrolTimer) return;
-    // 启动时把已存名单的 userId 关系补上
+    // 启动时把已存名单且确实归属该用户的 userId 关系补上，避免恶意 KV 键覆盖他人映射
     const users = this.db.getAllUsers ? this.db.getAllUsers() : [];
-    for (const u of users) for (const id of this.getEnabledTokens(u.id)) this.userOf.set(id, u.id);
+    for (const u of users) {
+      for (const id of this.getEnabledTokens(u.id)) {
+        if (typeof this.db.getToken !== 'function' || this.db.getToken(id, u.id)) {
+          this.userOf.set(id, u.id);
+        }
+      }
+    }
     this.patrolTimer = setInterval(() => {
       const set = this._allEnabledSet();
       for (const id of set) {
@@ -121,7 +140,7 @@ export class ForceOnlineService {
       const ok = await this.gm.connectWithRetry(tokenId, userId, 1);
       if (ok) {
         this.failCount.set(tokenId, 0);
-        this._log('success', `${tokenId} 重连成功，已抢回在线`);
+        this._log('success', `${tokenId} 重连成功，已抢回在线`, userId);
       } else {
         await this._onFail(tokenId, userId);
       }
@@ -137,7 +156,7 @@ export class ForceOnlineService {
     this.failCount.set(tokenId, n);
     // 日志节流：每 50 次失败才记一条，避免刷屏
     if (n % 50 === 0) {
-      this._log('warning', `${tokenId} 重连失败累计 ${n}/${MAX_FAIL} 次`);
+      this._log('warning', `${tokenId} 重连失败累计 ${n}/${MAX_FAIL} 次`, userId);
     }
     if (n >= MAX_FAIL) {
       // 达到上限：关闭该号的强制在线，停止重连（不再刷日志）
@@ -146,14 +165,15 @@ export class ForceOnlineService {
       list.delete(tokenId);
       this.setEnabledTokens(uid, [...list]);
       this.failCount.delete(tokenId);
-      this._log('error', `${tokenId} 重连失败已达 ${MAX_FAIL} 次，自动关闭强制在线（可能bin失效，请重新导入后再开启）`);
+      this._log('error', `${tokenId} 重连失败已达 ${MAX_FAIL} 次，自动关闭强制在线（可能bin失效，请重新导入后再开启）`, uid);
     }
   }
 
   /** 被 gameManager 的 onDisconnect 调用：若该号强制在线，立即抢回（秒顶） */
   onDisconnected(tokenId) {
-    if (!this._allEnabledSet().has(tokenId)) return;
-    this._log('warning', `${tokenId} 检测到掉线（可能被顶），立即重连抢回...`);
+    const uid = this.userOf.get(tokenId);
+    if (!uid || !this.getEnabledTokens(uid).includes(tokenId)) return;
+    this._log('warning', `${tokenId} 检测到掉线（可能被顶），立即重连抢回...`, uid);
     this.ensureOnline(tokenId).catch(() => {});
   }
 }

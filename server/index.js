@@ -6,7 +6,8 @@ import { db } from './lib/db.js';
 import { GameManager } from './lib/gameManager.js';
 import { PushService } from './lib/pushService.js';
 import { PushLevelService } from './lib/pushLevelService.js';
-import { authMiddleware, verifyToken } from './lib/auth.js';
+import { createAuthMiddleware, verifyToken } from './lib/auth.js';
+import { parseTrustProxy } from './lib/rateLimit.js';
 import { authRoutes } from './routes/auth.js';
 import { tokenRoutes } from './routes/token.js';
 import { taskRoutes } from './routes/task.js';
@@ -24,8 +25,8 @@ const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || '0.0.0.0';
 
 const app = express();
-// Docker Nginx 反代时通过 TRUST_PROXY=1 获取真实客户端 IP（限流使用）；裸跑默认不信任 X-Forwarded-For
-if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1' ? 1 : process.env.TRUST_PROXY);
+// Docker Nginx 反代时通过 TRUST_PROXY=1（前置还有外置反代时设为 2）获取真实客户端 IP；裸跑或设为 false/0 时不信任 X-Forwarded-For
+app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 app.use(cors(process.env.CORS_ORIGIN ? { origin: process.env.CORS_ORIGIN.split(',').map(s => s.trim()) } : undefined));
 app.use(express.json({ limit: '10mb' }));
 
@@ -35,6 +36,7 @@ const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 8
 const pushService = new PushService(wss, {
   verifyToken,
   ownsAccount: (tokenId, userId) => Boolean(tokenId && db.getToken(tokenId, userId)),
+  userExists: (userId) => Boolean(db.getUserById?.(userId)),
 });
 const gameManager = new GameManager(db, pushService);
 const pushLevelService = new PushLevelService(gameManager, pushService, db);
@@ -43,6 +45,13 @@ const forceOnlineService = new ForceOnlineService(gameManager, pushService, db);
 // 断线钩子：被顶下线时，强制在线的号立即重连抢回
 gameManager.onDisconnectHook = (tokenId) => forceOnlineService.onDisconnected(tokenId);
 gameManager.onOtherLoginHook = (tokenId) => pushLevelService.onOtherLogin(tokenId);
+gameManager.onTokenRemovedHook = (tokenId, userId) => {
+  pushLevelService.stop(tokenId);
+  saltFieldService.stop(tokenId, userId);
+  forceOnlineService.cleanupToken?.(tokenId, userId);
+};
+
+const authMiddleware = createAuthMiddleware(db);
 
 app.use('/api/auth', authRoutes(db));
 app.use('/api/token', authMiddleware, tokenRoutes(db, gameManager));

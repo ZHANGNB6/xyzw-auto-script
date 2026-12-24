@@ -6,7 +6,7 @@ RUN npm ci --omit=dev
 
 FROM node:24-bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production PORT=3001 XYZW_DB_PATH=/app/data/xyzw.db
+ENV NODE_ENV=production PORT=3001 XYZW_DB_PATH=/app/data/xyzw.db TZ=Asia/Shanghai
 COPY --from=deps /app/server/node_modules ./server/node_modules
 COPY server/ ./server/
 COPY src/utils/ ./src/utils/

@@ -14,6 +14,7 @@ if (!fs.existsSync(dataDir)) {
 }
 
 const sqlite = new Database(DB_PATH);
+sqlite.pragma('busy_timeout = 5000');
 sqlite.pragma('journal_mode = WAL');
 
 sqlite.exec(`
@@ -82,19 +83,20 @@ sqlite.exec(`
   );
 `);
 
-try { sqlite.exec('ALTER TABLE tokens ADD COLUMN user_id TEXT NOT NULL DEFAULT ""'); } catch {}
-try { sqlite.exec('ALTER TABLE token_groups ADD COLUMN user_id TEXT NOT NULL DEFAULT ""'); } catch {}
-try { sqlite.exec('ALTER TABLE kv ADD COLUMN user_id TEXT NOT NULL DEFAULT ""'); } catch {}
-try { sqlite.exec('ALTER TABLE bin_data ADD COLUMN user_id TEXT NOT NULL DEFAULT ""'); } catch {}
+try { sqlite.exec("ALTER TABLE tokens ADD COLUMN user_id TEXT NOT NULL DEFAULT ''"); } catch {}
+try { sqlite.exec("ALTER TABLE token_groups ADD COLUMN user_id TEXT NOT NULL DEFAULT ''"); } catch {}
+try { sqlite.exec("ALTER TABLE kv ADD COLUMN user_id TEXT NOT NULL DEFAULT ''"); } catch {}
+try { sqlite.exec("ALTER TABLE bin_data ADD COLUMN user_id TEXT NOT NULL DEFAULT ''"); } catch {}
 
 // 早期 kv 以 key 作为全局主键，多用户同名 key 会互相覆盖；迁移为 (key, user_id) 联合主键。
 const kvPkCols = sqlite.prepare('PRAGMA table_info(kv)').all().filter(col => col.pk > 0).sort((a, b) => a.pk - b.pk).map(col => col.name);
 if (kvPkCols.length === 1 && kvPkCols[0] === 'key') {
+  const legacyTempName = `kv_legacy_key_pk_${Date.now()}`;
   sqlite.transaction(() => {
-    sqlite.exec('ALTER TABLE kv RENAME TO kv_legacy_key_pk');
+    sqlite.exec(`ALTER TABLE kv RENAME TO ${legacyTempName}`);
     sqlite.exec(`CREATE TABLE kv (key TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', value TEXT, PRIMARY KEY (key, user_id))`);
-    sqlite.exec('INSERT OR IGNORE INTO kv (key, user_id, value) SELECT key, COALESCE(user_id, \'\'), value FROM kv_legacy_key_pk');
-    sqlite.exec('DROP TABLE kv_legacy_key_pk');
+    sqlite.exec(`INSERT OR IGNORE INTO kv (key, user_id, value) SELECT key, COALESCE(user_id, ''), value FROM ${legacyTempName}`);
+    sqlite.exec(`DROP TABLE ${legacyTempName}`);
   })();
 }
 
@@ -116,6 +118,10 @@ export const db = {
 
   getUser(username) {
     return sqlite.prepare('SELECT * FROM users WHERE username = ?').get(username) || null;
+  },
+
+  getUserById(id) {
+    return sqlite.prepare('SELECT id, username FROM users WHERE id = ?').get(id) || null;
   },
 
   async verifyPassword(user, password) {

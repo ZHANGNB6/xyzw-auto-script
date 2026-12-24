@@ -84,17 +84,30 @@ export function isPrivateOrReservedIp(rawIp) {
     if (b.slice(0, 10).every(x => x === 0) && b[10] === 0xff && b[11] === 0xff) {
       return isPrivateOrReservedIp(b.slice(12).join('.'));
     }
-    if (b.every((x, idx) => (idx === 15 ? x === 1 : x === 0))) return true; // ::1
-    if (b.every(x => x === 0)) return true; // ::
     // NAT64 64:ff9b::/96 内嵌 IPv4 时按内嵌地址判断
     const isNat64 = b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && b.slice(4, 12).every(x => x === 0);
     if (isNat64) return isPrivateOrReservedIp(b.slice(12).join('.'));
+    // 本地 NAT64 64:ff9b:1::/48 (RFC 8215)
+    if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && b[4] === 0x00 && b[5] === 0x01) return true;
+    // IPv4-compatible (::/96)、::、::1 及 0000::/8 保留段
+    if (b.slice(0, 12).every(x => x === 0)) return true;
+    // RFC 2765 IPv4-translated (::ffff:0:0:0/96)
+    if (b.slice(0, 8).every(x => x === 0) && b[8] === 0xff && b[9] === 0xff && b[10] === 0x00 && b[11] === 0x00) {
+      return isPrivateOrReservedIp(b.slice(12).join('.'));
+    }
+    if (b[0] === 0x00) return true; // 其余 0000::/8 保留地址
+    // 6to4 2002::/16（已废弃且可内嵌 IPv4）
+    if (b[0] === 0x20 && b[1] === 0x02) return true;
     return (
       (b[0] & 0xfe) === 0xfc || // ULA fc00::/7
       (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) || // link-local fe80::/10
+      (b[0] === 0xfe && (b[1] & 0xc0) === 0xc0) || // deprecated site-local fec0::/10
       (b[0] === 0xff) || // multicast ff00::/8
       (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x0d && b[3] === 0xb8) || // documentation 2001:db8::/32
       (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && b[3] === 0x00) || // Teredo 2001::/32
+      (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && b[3] === 0x02) || // benchmarking 2001:2::/48
+      (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && (b[3] & 0xf0) === 0x10) || // ORCHID 2001:10::/28
+      (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && (b[3] & 0xf0) === 0x20) || // ORCHIDv2 2001:20::/28
       (b[0] === 0x01 && b[1] === 0x00 && b.slice(2, 8).every(x => x === 0)) // discard-only 100::/64
     );
   }
@@ -178,10 +191,20 @@ export async function fetchJsonSafe(rawUrl, {
 } = {}) {
   let currentUrl = rawUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const url = validateHttpUrlSyntax(currentUrl, { allowPrivate: isPrivateAllowed(allowPrivate, currentUrl) });
-    const pinned = await resolveVerifiedAddress(url, { allowPrivate: isPrivateAllowed(allowPrivate, url), lookupImpl });
+    let parsedUrl;
+    try { parsedUrl = new URL(currentUrl); } catch { throw new Error('URL 格式无效'); }
+    const allowForUrl = isPrivateAllowed(allowPrivate, parsedUrl);
+    const url = validateHttpUrlSyntax(currentUrl, { allowPrivate: allowForUrl });
+    const pinned = await resolveVerifiedAddress(url, { allowPrivate: allowForUrl, lookupImpl });
     const transport = url.protocol === 'https:' ? https : http;
     const result = await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(totalTimer);
+        fn(value);
+      };
       const req = transport.request({
         protocol: url.protocol,
         hostname: stripBrackets(url.hostname),
@@ -195,12 +218,12 @@ export async function fetchJsonSafe(rawUrl, {
         const status = res.statusCode || 0;
         if ([301, 302, 303, 307, 308].includes(status)) {
           res.resume();
-          resolve({ redirect: res.headers.location || null, status });
+          done(resolve, { redirect: res.headers.location || null, status });
           return;
         }
         if (status < 200 || status >= 300) {
           res.resume();
-          reject(new Error(`sourceUrl 请求失败 (HTTP ${status})`));
+          done(reject, new Error(`sourceUrl 请求失败 (HTTP ${status})`));
           return;
         }
         const chunks = [];
@@ -214,13 +237,18 @@ export async function fetchJsonSafe(rawUrl, {
           chunks.push(chunk);
         });
         res.on('end', () => {
-          try { resolve({ data: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); }
-          catch { reject(new Error('sourceUrl 响应不是有效 JSON')); }
+          try { done(resolve, { data: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); }
+          catch { done(reject, new Error('sourceUrl 响应不是有效 JSON')); }
         });
-        res.on('error', reject);
+        res.on('error', (err) => done(reject, err));
       });
+      const totalTimer = setTimeout(() => {
+        const err = new Error('sourceUrl 请求超时');
+        req.destroy(err);
+        done(reject, err);
+      }, timeoutMs);
       req.setTimeout(timeoutMs, () => req.destroy(new Error('sourceUrl 请求超时')));
-      req.on('error', reject);
+      req.on('error', (err) => done(reject, err));
       req.end();
     });
     if (result.redirect !== undefined) {

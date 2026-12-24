@@ -6,9 +6,13 @@ import { taskRoutes } from '../server/routes/task.js';
 import { statusRoutes } from '../server/routes/status.js';
 import { scheduledTaskRoutes, executeTaskAndPersist, scheduleInfo } from '../server/routes/scheduledTasks.js';
 import { forceOnlineRoutes } from '../server/routes/forceOnline.js';
+import { pushLevelRoutes } from '../server/routes/pushLevel.js';
 import { saltFieldRoutes } from '../server/routes/saltField.js';
+import { settingsRoutes } from '../server/routes/settings.js';
 import { ForceOnlineService } from '../server/lib/forceOnlineService.js';
+import { GameManager } from '../server/lib/gameManager.js';
 import { SaltFieldService } from '../server/lib/legionWar/saltFieldService.js';
+import { PushService } from '../server/lib/pushService.js';
 import { createServerDeps } from '../server/lib/serverDeps.js';
 import { executeScheduledTask } from '../server/lib/taskExecutor.js';
 
@@ -105,6 +109,13 @@ async function startFixture(t, { enableCron = false } = {}) {
   app.use('/api/scheduled-tasks', scheduledTaskRoutes(db, gm));
   app.use('/api/force-online', forceOnlineRoutes(forceService, db));
   app.use('/api/salt-field', saltFieldRoutes(saltService, db));
+  app.use('/api/settings', settingsRoutes(db));
+  app.use('/api/push-level', pushLevelRoutes({
+    start: async () => ({ ok: true }),
+    stop: () => ({ ok: true }),
+    getStatus: () => ({ running: false }),
+    getAllStatus: () => ({}),
+  }, db));
 
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   t.after(async () => {
@@ -255,4 +266,70 @@ test('force-online and salt-field status/enabled/runners are isolated per user a
   assert(!f.effects.sends.some(([id]) => id === 'token-a'));
   const directStart = await f.saltService.start('token-a', 'user-b');
   assert.equal(directStart.ok, false);
+});
+
+test('settings blocks reserved internal keys, forceOnline startPatrol ignores foreign KV IDs, and pushLevel validates body types', async (t) => {
+  const f = await startFixture(t);
+  for (const reserved of ['force-online-tokens', 'saltfield-enabled-tokens', 'push_level_state_v1', 'cloud-run:t1:r1', 'cloud-runs:t1']) {
+    assert.equal((await f.call('GET', `/api/settings/${encodeURIComponent(reserved)}`)).status, 403);
+    assert.equal((await f.call('PUT', `/api/settings/${encodeURIComponent(reserved)}`, { body: { value: ['token-b'] } })).status, 403);
+    assert.equal((await f.call('DELETE', `/api/settings/${encodeURIComponent(reserved)}`)).status, 403);
+  }
+  assert.equal((await f.call('POST', '/api/settings/batch', { body: { keys: ['batchSettings', 'force-online-tokens'] } })).status, 403);
+  assert.equal((await f.call('PUT', '/api/settings/batch/save', { body: { items: { 'cloud-run:x:y': {} } } })).status, 403);
+  assert.equal((await f.call('PUT', '/api/settings/batchSettings', { body: {} })).status, 400);
+  assert.equal((await f.call('PUT', '/api/settings/batchSettings', { body: { value: { maxActive: 2 } } })).status, 200);
+  assert.deepEqual((await f.call('GET', '/api/settings/batchSettings')).data.value, { maxActive: 2 });
+
+  // 即便数据库被历史污染，ForceOnlineService.startPatrol 也不得用 user-b 覆盖 token-a 的 userOf 映射
+  f.db.setKV('force-online-tokens', ['token-a'], 'user-a');
+  f.db.setKV('force-online-tokens', ['token-a'], 'user-b');
+  f.forceService.startPatrol();
+  clearInterval(f.forceService.patrolTimer);
+  assert.equal(f.forceService.userOf.get('token-a'), 'user-a');
+
+  // pushLevel 对非字符串 tokenId 返回 400 而非触发 SQLite 绑定异常 500
+  assert.equal((await f.call('POST', '/api/push-level/start', { body: { tokenId: { bad: 1 } } })).status, 400);
+  assert.equal((await f.call('POST', '/api/push-level/stop', { body: {} })).status, 400);
+});
+
+test('PushService delivers system/taskComplete messages only to target userId and gameManager.connect deduplicates concurrent calls', async () => {
+  const sent = { 'user-a': [], 'user-b': [] };
+  const handlers = {};
+  const fakeWss = { on(ev, fn) { handlers[ev] = fn; } };
+  const push = new PushService(fakeWss, {
+    verifyToken: (t) => ({ userId: t, exp: Date.now() + 60_000 }),
+    ownsAccount: (tokenId, userId) => (userId === 'user-a' && tokenId === 'token-a') || (userId === 'user-b' && tokenId === 'token-b'),
+    userExists: () => true,
+  });
+  for (const uid of ['user-a', 'user-b']) {
+    let onMsg;
+    const ws = {
+      readyState: 1,
+      once(ev, fn) { if (ev === 'message') onMsg = fn; },
+      on() {},
+      close() {},
+      send(payload) { sent[uid].push(JSON.parse(payload)); },
+    };
+    handlers.connection(ws);
+    onMsg(JSON.stringify({ token: uid }));
+  }
+  push.log('system', 'info', 'hello-a', undefined, 'user-a');
+  push.taskComplete(null, 'daily-a', { status: 'ok', persisted: true }, 'user-a');
+  assert.equal(sent['user-a'].length, 2);
+  assert.equal(sent['user-b'].length, 0);
+
+  // gameManager.connect 并发调用仅执行一次内部建连
+  const db = makeDb();
+  const gm = new GameManager(db, { connectionStatus() {}, gameData() {}, log() {} });
+  let internalCalls = 0;
+  gm._connectInternal = async (id) => {
+    internalCalls += 1;
+    await new Promise(r => setTimeout(r, 30));
+    const state = { status: 'connected', tokenId: id };
+    gm.connections.set(id, state);
+    return state;
+  };
+  await Promise.all([gm.connect('token-a', 'user-a'), gm.connect('token-a', 'user-a')]);
+  assert.equal(internalCalls, 1);
 });

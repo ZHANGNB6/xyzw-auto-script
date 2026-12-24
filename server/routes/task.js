@@ -63,15 +63,15 @@ export function taskRoutes(gameManager, db = gameManager.db) {
         try {
           await gm.sendMessageWithPromise(tokenId, c.cmd, c.params || {}, 8000);
           results.push({ name: c.name, status: 'ok' });
-          gm.push?.taskProgress?.(tokenId, 'daily', results.length, cmds.length, `${c.name} 完成`);
+          gm.push?.taskProgress?.(tokenId, 'daily', results.length, cmds.length, `${c.name} 完成`, req.userId);
         } catch (e) {
           results.push({ name: c.name, status: 'error', error: e.message });
-          gm.push?.taskProgress?.(tokenId, 'daily', results.length, cmds.length, `${c.name} 失败: ${e.message}`);
+          gm.push?.taskProgress?.(tokenId, 'daily', results.length, cmds.length, `${c.name} 失败: ${e.message}`, req.userId);
         }
         await new Promise(resolve => setTimeout(resolve, 500));
       }
 
-      gm.push?.taskComplete?.(tokenId, 'daily', results);
+      gm.push?.taskComplete?.(tokenId, 'daily', results, req.userId);
       res.json(results);
     } catch (e) {
       res.status(400).json({ error: e.message });

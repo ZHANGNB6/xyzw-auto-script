@@ -27,9 +27,11 @@
 
 ```bash
 mkdir -p ~/xyzw && cd ~/xyzw
-curl -LO https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.0/docker-compose.ghcr.yml
-curl -L -o .env https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.0/.env.example
+curl -LO https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.1/docker-compose.ghcr.yml
+curl -L -o .env https://raw.githubusercontent.com/ZHANGNB6/xyzw-auto-script/v2.1.1/.env.docker.example
 ```
+
+> 预构建镜像当前仅构建 `linux/amd64` 平台。ARM64 服务器（如树莓派、Oracle ARM、Apple Silicon）请改用下方源码构建方式。
 
 Windows PowerShell 可用 `Invoke-WebRequest` 下载这两个文件。把 `.env` 放在与编排文件同一目录（该文件名已在 `.gitignore` 中忽略）。
 
@@ -38,12 +40,14 @@ Windows PowerShell 可用 `Invoke-WebRequest` 下载这两个文件。把 `.env`
 | 变量 | 默认值 / 示例 | 说明 |
 |------|--------------|------|
 | `JWT_SECRET` | **必填**，无默认值 | 至少 32 位随机字符串。`openssl rand -hex 32` 可生成。缺失时 Compose 直接报错拒绝启动 |
-| `XYZW_VERSION` | `2.1.0` | 两个镜像共同使用的版本标签，生产建议固定具体版本号而非 `latest` |
+| `XYZW_VERSION` | `2.1.1` | 两个镜像共同使用的版本标签，生产建议固定具体版本号而非 `latest` |
 | `WEB_BIND` | `127.0.0.1` | 宿主机端口绑定地址。本机/反代场景保持默认；确需局域网直连可改 `0.0.0.0` |
 | `WEB_PORT` | `8080` | 宿主机访问端口（映射到 web 容器的 80） |
 | `ALLOW_REGISTER` | 留空 | `true` 始终开放注册；`false` 完全关闭（含 0 用户）；留空仅数据库为空时允许注册首个账号 |
 | `ALLOW_PRIVATE_SOURCE_URL` | `false` | 设为 `true` 才允许 `sourceUrl`/`wsUrl` 指向私网 IP，仅限可信单用户环境 |
 | `ALLOW_INSECURE_WS` | `false` | 设为 `true` 才允许自定义 `wsUrl` 使用明文 `ws://`（默认仅 `wss://`） |
+| `TRUST_PROXY` | `1` | 信任的反向代理层数；单层容器 Nginx 保持 `1`，前面再加宿主机 Nginx/Caddy 时请改为 `2` |
+| `TZ` | `Asia/Shanghai` | 容器业务时区（与定时任务、盐场和批处理活动窗保持一致） |
 
 生成随机密钥：
 
@@ -53,8 +57,11 @@ openssl rand -hex 32
 ```
 
 ```powershell
-# Windows PowerShell
--join ((48..57 + 65..90 + 97..122) | Get-Random -Count 48 | ForEach-Object { [char]$_ })
+# Windows PowerShell（使用 CSPRNG 生成 64 位十六进制密钥）
+$b = New-Object byte[] 32
+$r = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $r.GetBytes($b) } finally { $r.Dispose() }
+[BitConverter]::ToString($b).Replace('-', '').ToLowerInvariant()
 ```
 
 ### 3. 启动与初始化
@@ -80,7 +87,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-回滚：把 `XYZW_VERSION` 改回旧版本号，再执行相同的 `pull` + `up -d`（若新版本已做不兼容数据库变更则先恢复备份）。
+回滚：把 `XYZW_VERSION` 改回旧版本号，再执行相同的 `pull` + `up -d`。**重要兼容提示**：`v2.1.0` 的 `kv` 联合主键本身兼容 `v2.0.x`（`b6f4882`），但**密码哈希会在新注册或成功登录时单向升级为 `pbkdf2-sha512$210000$<hex>`**，旧版 `b6f4882` 无法校验新格式哈希。因此一旦有任何用户在 `v2.1.0` 登录或注册过，直接回滚镜像会导致这些账号无法登录，必须同时恢复升级前备份的数据库。
 
 ### 5. 日志与常用命令
 
@@ -97,7 +104,7 @@ docker compose -f docker-compose.ghcr.yml down        # 停止容器（保留 xy
 ```bash
 git clone https://github.com/ZHANGNB6/xyzw-auto-script.git
 cd xyzw-auto-script
-cp .env.example .env
+cp .env.docker.example .env
 # 编辑 .env 填入 JWT_SECRET
 docker compose up -d --build
 ```
@@ -142,7 +149,7 @@ server {
 }
 ```
 
-编排文件中已默认配置 `TRUST_PROXY: "1"`（信任一层代理），后端登录限流因此能拿到真实客户端 IP。若前后端分离部署在不同域名，后端可设置 `CORS_ORIGIN=https://你的前端域名`（逗号分隔多个来源），并确保 WebSocket `/ws` 地址可达。云服务器还需在安全组放行 443，不必放行 3001 或 8080。
+编排文件中已默认配置 `TRUST_PROXY=1`（信任 `web` 容器 Nginx 这一层代理）。**若像上例那样在宿主机再加一层 Nginx/Caddy，总共有两层代理，请务必在 `.env` 中设置 `TRUST_PROXY=2` 并重建 `api` 容器**，否则后端登录限流会把所有用户识别为宿主机反代 IP 而共享同一限流桶。若前后端分离部署在不同域名，后端可设置 `CORS_ORIGIN=https://你的前端域名`（逗号分隔多个来源），并确保 WebSocket `/ws` 地址可达。云服务器还需在安全组放行 443，不必放行 3001 或 8080。
 
 ---
 
@@ -186,7 +193,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 4. 注册 NSSM 服务（开机自启、崩溃 5 秒后重启、日志按 10MB 轮转），自动生成 48 位随机 `JWT_SECRET`，默认写入 `HOST=127.0.0.1`。
 5. 健康检查 `http://localhost:<Port>/api/health`（要求 `status=ok` 且 `ready=true`）。
 
-> **老服务升级特别注意**：无 `-Install` 的日常更新只重启已有服务，不会重写服务环境变量。如果旧版本服务曾监听 `0.0.0.0` 或仍暴露防火墙端口，可运行 `.\deploy.ps1 -Install` 重新注册（会使在线用户 JWT 失效，需重新登录），并用管理员 PowerShell 删除旧防火墙规则 `Remove-NetFirewallRule -DisplayName xyzw-web-helper`（确认不再需要后执行）。
+> **老服务升级特别注意**：无 `-Install` 的日常更新只重启已有服务，不会重写服务环境变量。如果旧版本服务曾监听 `0.0.0.0` 或仍暴露防火墙端口，可运行 `.\deploy.ps1 -Install` 重新注册（会生成新的 `JWT_SECRET`，并会覆盖此前用 `nssm edit` 手动添加的 `ALLOW_REGISTER` 等额外环境变量，请提前记录），并用管理员 PowerShell 删除旧防火墙规则 `Remove-NetFirewallRule -DisplayName xyzw-web-helper`（确认不再需要后执行）。
 
 浏览器访问 `http://localhost:3001`，注册首个账号（12–128 位密码）即可使用。
 

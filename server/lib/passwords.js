@@ -17,9 +17,11 @@ function parseHash(encoded, fallbackSalt) {
   if (typeof encoded !== 'string' || !encoded) return null;
   if (encoded.startsWith(`${PREFIX}$`)) {
     const parts = encoded.split('$');
-    const iterations = Number(parts[1]);
+    const iterRaw = parts[1] || '';
     const hashHex = parts[2] || '';
-    if (parts.length !== 3 || !Number.isInteger(iterations) || iterations < 1000 || iterations > 1000000 || !/^[0-9a-f]+$/i.test(hashHex)) return null;
+    if (parts.length !== 3 || !/^\d+$/.test(iterRaw)) return null;
+    const iterations = Number(iterRaw);
+    if (!Number.isInteger(iterations) || iterations < 1000 || iterations > 1000000 || !/^[0-9a-f]+$/i.test(hashHex)) return null;
     return { iterations, hashHex: hashHex.toLowerCase(), salt: fallbackSalt };
   }
   if (/^[0-9a-f]{128}$/i.test(encoded)) {

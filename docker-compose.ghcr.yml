@@ -2,14 +2,15 @@
 # 使用前：export JWT_SECRET=$(openssl rand -hex 32)   （Windows PowerShell 见 README）
 services:
   api:
-    image: ghcr.io/zhangnb6/xyzw-auto-script-api:${XYZW_VERSION:-2.1.0}
+    image: ghcr.io/zhangnb6/xyzw-auto-script-api:${XYZW_VERSION:-2.1.1}
     restart: unless-stopped
     environment:
       JWT_SECRET: ${JWT_SECRET:?请先设置 JWT_SECRET（至少 32 位随机字符串）}
       ALLOW_REGISTER: ${ALLOW_REGISTER:-}
       ALLOW_PRIVATE_SOURCE_URL: ${ALLOW_PRIVATE_SOURCE_URL:-false}
       ALLOW_INSECURE_WS: ${ALLOW_INSECURE_WS:-false}
-      TRUST_PROXY: "1"
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      TZ: ${TZ:-Asia/Shanghai}
     volumes:
       - xyzw-data:/app/data
     healthcheck:
@@ -18,7 +19,7 @@ services:
       timeout: 5s
       retries: 5
   web:
-    image: ghcr.io/zhangnb6/xyzw-auto-script-web:${XYZW_VERSION:-2.1.0}
+    image: ghcr.io/zhangnb6/xyzw-auto-script-web:${XYZW_VERSION:-2.1.1}
     restart: unless-stopped
     depends_on:
       api:

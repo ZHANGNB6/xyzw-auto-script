@@ -1,8 +1,9 @@
 export class PushService {
-  constructor(wss, { verifyToken, ownsAccount }) {
+  constructor(wss, { verifyToken, ownsAccount, userExists = null }) {
     this.wss = wss;
     this.clients = new Map();
     this.ownsAccount = ownsAccount;
+    this.userExists = userExists;
 
     wss.on('connection', (ws) => {
       const authTimeout = setTimeout(() => ws.close(1008, "Authentication required"), 5000);
@@ -14,7 +15,9 @@ export class PushService {
         try {
           const { token } = JSON.parse(String(data));
           const auth = verifyToken(token);
-          if (!auth?.userId) return ws.close(1008, "Authentication required");
+          if (!auth?.userId || (this.userExists && !this.userExists(auth.userId))) {
+            return ws.close(1008, "Authentication required");
+          }
           clearTimeout(authTimeout);
           this.clients.set(ws, auth);
         } catch {
@@ -26,19 +29,23 @@ export class PushService {
     });
   }
 
-  broadcast(type, data) {
+  broadcast(type, data, targetUserId = null) {
     const msg = JSON.stringify({ type, data, ts: Date.now() });
     for (const [ws, auth] of this.clients) {
-      if (auth.exp <= Date.now()) {
+      if (auth.exp <= Date.now() || (this.userExists && !this.userExists(auth.userId))) {
         ws.close(1008, "Session expired");
-      } else if (ws.readyState === 1 && this.ownsAccount(data?.tokenId, auth.userId)) {
+      } else if (ws.readyState !== 1) {
+        continue;
+      } else if (targetUserId !== null && targetUserId !== undefined) {
+        if (targetUserId && auth.userId === targetUserId) ws.send(msg);
+      } else if (this.ownsAccount(data?.tokenId, auth.userId)) {
         ws.send(msg);
       }
     }
   }
 
-  log(tokenId, level, message, extra) {
-    this.broadcast('log', { tokenId, level, message, extra });
+  log(tokenId, level, message, extra, targetUserId = null) {
+    this.broadcast('log', { tokenId, level, message, extra }, targetUserId);
   }
 
   connectionStatus(tokenId, status, detail) {
@@ -49,11 +56,11 @@ export class PushService {
     this.broadcast('gameData', { tokenId, field, value });
   }
 
-  taskProgress(tokenId, taskName, progress, total, message) {
-    this.broadcast('taskProgress', { tokenId, taskName, progress, total, message });
+  taskProgress(tokenId, taskName, progress, total, message, targetUserId = null) {
+    this.broadcast('taskProgress', { tokenId, taskName, progress, total, message }, targetUserId);
   }
 
-  taskComplete(tokenId, taskName, result) {
-    this.broadcast('taskComplete', { tokenId, taskName, result });
+  taskComplete(tokenId, taskName, result, targetUserId = null) {
+    this.broadcast('taskComplete', { tokenId, taskName, result }, targetUserId);
   }
 }
