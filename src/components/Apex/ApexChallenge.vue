@@ -712,6 +712,7 @@ import {
   ApexRoundPhase,
   ApexScheduleStatus,
   ApexStageType,
+  CN_OFFSET_MS,
   calibrateServerTime,
   canGuessNow,
   canGuessRow,
@@ -1026,9 +1027,10 @@ const selectedRoundEndText = computed(() => {
   if (!selectedRound.value || season.value <= 0) return "";
   const ms = getRoundEndTime(selectedRound.value, season.value);
   if (!Number.isFinite(ms)) return "";
-  const d = new Date(ms);
+  // 赛程时间统一按北京时间（UTC+8）展示，避免非东八区浏览器显示偏差
+  const d = new Date(ms + CN_OFFSET_MS);
   const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 });
 
 /** 与选中期同时进行的其它期（用于提示条说明） */
@@ -1236,9 +1238,9 @@ const buildOpenTip = (scheduleId) => {
   const conf = getScheduleConf(scheduleId);
   const dayZero = conf && getDateZeroTime(conf.date);
   if (!Number.isFinite(dayZero)) return "该阶段暂无配置";
-  const fight = new Date(dayZero + conf.fightTime * 1000);
+  const fight = new Date(dayZero + conf.fightTime * 1000 + CN_OFFSET_MS);
   const pad = (n) => String(n).padStart(2, "0");
-  return `该阶段竞猜尚未开放（${conf.date} ${pad(fight.getHours())}:${pad(fight.getMinutes())} 开赛）`;
+  return `该阶段竞猜尚未开放（${conf.date} ${pad(fight.getUTCHours())}:${pad(fight.getUTCMinutes())} 开赛）`;
 };
 
 /** 我在该轮的助威次数（真实字段 voteMap[round][teamId].cnt） */

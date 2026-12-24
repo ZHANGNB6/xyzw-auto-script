@@ -30,7 +30,7 @@
  *   · 配置快照里的 `date` 就是客户端的 `serverDate`（`scratch/gen_apex_stage_map.py`
  *     原样取自 `ApexScheduleConf[*].serverDate`），格式恒为 "YYYY/MM/DD"。
  *   · 客户端所有「当日 0 点」换算（getScheduleStatus / getDateZeroTime）都以它为基准，
- *     本引擎的 getDateZeroTime 与之等价（本地时区按 UTC+8 理解）。
+ *     本引擎固定按北京时间（UTC+8，中国无夏令时）换算，不依赖运行机器的本地时区。
  *   · endDate 是行政截止日（比该期末场晚约 19 天），**不可用于判定该期是否结束**，
  *     该判定一律走 getRoundEndTime。
  */
@@ -49,6 +49,9 @@ export { apexConstantConf };
 const DAY_MS = 86400000;
 const WEEK_MS = 7 * DAY_MS;
 const DATE_RE = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/;
+
+/** 游戏服务端业务时区固定为 UTC+8（中国无夏令时），与宿主机/容器 TZ 无关。 */
+export const CN_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 /** 单场赛程状态。数值与客户端 EApexScheduleStatus 完全一致。 */
 export const ApexScheduleStatus = {
@@ -97,35 +100,27 @@ const ApexStage = {
 // ==================== 基础时间工具 ====================
 
 /**
- * 服务端日期字符串转「当地 0 点」毫秒时间戳（等价客户端 DateUtil.getServerDayTime）。
+ * 服务端日期字符串转「北京时间当日 0 点」毫秒时间戳（等价客户端 DateUtil.getServerDayTime）。
  * @param {string} dateText 形如 "2026/09/21"
  * @returns {number} 无法解析时返回 NaN
  */
 export function getDateZeroTime(dateText) {
   const m = DATE_RE.exec(String(dateText || "").trim());
   if (!m) return Number.NaN;
-  return new Date(
-    Number(m[1]),
-    Number(m[2]) - 1,
-    Number(m[3]),
-    0,
-    0,
-    0,
-    0,
-  ).getTime();
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0) - CN_OFFSET_MS;
 }
 
-/** 格式化 "M月D日"（等价客户端 DateUtil.formatMonthDay） */
+/** 格式化北京时间 "M月D日"（等价客户端 DateUtil.formatMonthDay） */
 const formatMonthDay = (ms) => {
-  const d = new Date(ms);
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  const d = new Date(ms + CN_OFFSET_MS);
+  return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
 };
 
 /**
  * 用服务端 resetTime.day（YYMMDD）校准本地时钟，得到可用的「服务端当前时间」。
  *
  * resetTime 只提供 day / week / month / season，无时分秒，因此按「日偏差」校准：
- * 时分秒沿用本地时钟。lockTime 与 fightTime 恒相差 1 小时（配置 312/312 一致），
+ * 时分秒沿用北京时间时钟。lockTime 与 fightTime 恒相差 1 小时（配置 312/312 一致），
  * 日级校准足以支撑锁定与开赛判定。
  *
  * day 的格式判定严格对齐客户端 RolePetShop._isCurrentResetPeriod：
@@ -156,30 +151,25 @@ export function calibrateServerTime(localNowMs, dayStr) {
   const mm = Number(day.slice(2, 4));
   const dd = Number(day.slice(4, 6));
 
-  const serverToday = new Date(2000 + yy, mm - 1, dd, 0, 0, 0, 0).getTime();
+  const serverToday = Date.UTC(2000 + yy, mm - 1, dd, 0, 0, 0, 0) - CN_OFFSET_MS;
   // ② 客户端同款有限性闸门
   if (!Number.isFinite(serverToday)) {
     return localNowMs;
   }
 
-  const now = new Date(localNowMs);
-  const localToday = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    0,
-    0,
-    0,
-    0,
-  ).getTime();
+  const nowCn = new Date(localNowMs + CN_OFFSET_MS);
+  const localToday =
+    Date.UTC(nowCn.getUTCFullYear(), nowCn.getUTCMonth(), nowCn.getUTCDate(), 0, 0, 0, 0) -
+    CN_OFFSET_MS;
   return localNowMs + (serverToday - localToday);
 }
 
-/** 本周一 0 点（等价客户端 DateUtil.thisWeek，周一为一周起始） */
+/** 北京时间本周一 0 点（等价客户端 DateUtil.thisWeek，周一为一周起始） */
 const thisWeekStart = (ms) => {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime() - ((d.getDay() || 7) - 1) * DAY_MS;
+  const d = new Date(ms + CN_OFFSET_MS);
+  const dayZero =
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0, 0) - CN_OFFSET_MS;
+  return dayZero - ((d.getUTCDay() || 7) - 1) * DAY_MS;
 };
 
 // ==================== 配置索引 ====================

@@ -29,6 +29,7 @@
 - 修复 `usePWA` 未导出 `checkInstalled`/`stopUpdateCheck`、非挂载环境未同步初始离线状态的问题；测试 setup 中所有 `defineProperty` mock 改为 `configurable: true`，Vitest 全部通过（21/21）。
 - 修复「云端任务」登录框对老用户短密码（8–11 位）也强制拦截无法登录的问题，现仅注册时校验 12–128 位。
 - 定时任务更新改为白名单字段与 `settings` 部分合并；兼容旧任务快照补跑时的账号归属过滤。
+- 修复 Apex 赛程规则与面板时间显示依赖宿主机本地时区的问题：日期零点、时钟校准、周一零点及界面时间统一按北京时间（UTC+8，无夏令时）计算，消除 UTC 容器/服务器或海外时区下助威与竞猜窗口偏移 8 小时的错误。
 
 ### 📚 文档修正
 
@@ -37,7 +38,7 @@
 ### ⬆️ 从旧版本升级注意事项
 
 1. **先备份再升级**：停止服务后备份 `server/data/`（或 Docker 卷 `xyzw-data`，含 `xyzw.db`、`xyzw.db-wal`、`xyzw.db-shm` 和 `.jwt_secret`）。首次启动会自动迁移 `kv` 表主键结构。
-2. **容器镜像版本对齐**：将 `.env.docker` 中 `XYZW_VERSION` 改为 `2.1.0` 后执行 `docker compose -f docker-compose.ghcr.yml --env-file .env.docker pull && docker compose -f docker-compose.ghcr.yml --env-file .env.docker up -d`。请确保 `JWT_SECRET` 已显式配置且不要频繁变动。
+2. **容器镜像版本对齐**：将 Compose 同目录 `.env`（由 `.env.docker.example` 复制）中的 `XYZW_VERSION` 改为 `2.1.0` 后执行 `docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d`。请确保 `JWT_SECRET` 已显式配置且不要频繁变动。
 3. **旧 Windows 服务收紧监听地址**：历史版本 `deploy.ps1` 注册的服务可能绑定在 `0.0.0.0` 且带旧防火墙规则。升级后可执行 `.\deploy.ps1 -Install` 重新注册（会生成新的 `JWT_SECRET`，所有网页端用户需重新登录），或手动通过 `nssm edit xyzw-web-helper` 将 `HOST` 改为 `127.0.0.1`；不再需要的防火墙规则请自行在防火墙设置中删除。
 4. **重新登录与密码**：升级后建议所有用户重新登录一次（旧密码哈希会在成功登录时自动升级，原密码可继续使用）。
 
